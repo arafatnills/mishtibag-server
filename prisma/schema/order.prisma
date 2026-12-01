@@ -1,0 +1,93 @@
+model Order {
+  id          String  @id @default(uuid())
+  orderNumber String  @unique // MB-2026-000123
+
+  customerName String
+  phone        String
+  email        String?
+  address      String
+  deliveryNote String?
+
+  districtId   Int
+  district     District @relation(fields: [districtId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  thanaId      Int
+  thana        Thana    @relation(fields: [thanaId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  districtName String // snapshot
+  thanaName    String // snapshot
+
+  subtotal       Int
+  discount       Int     @default(0)
+  couponCode     String?
+  couponId       String?
+  coupon         Coupon? @relation(fields: [couponId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  deliveryCharge Int
+  grandTotal     Int
+
+  paymentMethod PaymentMethod
+  paymentStatus PaymentStatus @default(UNPAID)
+  orderStatus   OrderStatus   @default(PENDING)
+
+  adminNote String?
+  ipAddress String?
+
+  items         OrderItem[]
+  statusHistory OrderStatusHistory[]
+  payment       Payment?
+
+  deliveredAt DateTime?
+  cancelledAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([phone])
+  @@index([orderStatus])
+  @@index([paymentStatus])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id            String  @id @default(uuid())
+  productId     String?
+  variantId     String?
+  productNameBn String
+  productNameEn String
+  variantName   String?
+  imageUrl      String?
+  unitLabel     String // e.g. "কেজি", "৫ কেজি"
+  unitPrice     Int
+  quantity      Int
+  freeQuantity  Int     @default(0)
+  lineTotal     Int
+  offerTitle    String?
+
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model OrderStatusHistory {
+  id            String         @id @default(uuid())
+  orderStatus   OrderStatus?
+  paymentStatus PaymentStatus?
+  note          String?
+  changedBy     String? // admin name / "Customer" / "System"
+  createdAt     DateTime       @default(now())
+
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([orderId])
+  @@map("order_status_histories")
+}
+
+// Yearly running counter used to build human friendly order numbers
+model OrderCounter {
+  year       Int @id
+  lastNumber Int @default(0)
+
+  @@map("order_counters")
+}

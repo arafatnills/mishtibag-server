@@ -1,0 +1,25 @@
+model Payment {
+  id       String        @id @default(uuid())
+  method   PaymentMethod
+  provider String // "COD" | "MANUAL_BKASH" (future: "BKASH_TOKENIZED")
+  status   PaymentStatus @default(UNPAID)
+  amount   Int
+  currency String        @default("BDT")
+
+  // bKash (manual Send Money / Payment)
+  senderNumber String?
+  trxId        String? @unique
+
+  verifiedAt      DateTime?
+  verifiedBy      String?
+  note            String?
+  gatewayResponse Json?
+
+  orderId String @unique
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("payments")
+}

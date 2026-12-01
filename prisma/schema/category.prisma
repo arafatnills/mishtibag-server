@@ -1,0 +1,17 @@
+model Category {
+  id            String   @id @default(uuid())
+  nameBn        String
+  nameEn        String
+  slug          String   @unique
+  description   String?
+  imageUrl      String?
+  imagePublicId String?
+  isActive      Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  products Product[]
+
+  @@map("categories")
+}

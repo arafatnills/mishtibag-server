@@ -1,0 +1,127 @@
+import httpStatus from "http-status";
+import { DiscountType } from "../../../generated/prisma/enums";
+import { prisma } from "../../lib/prisma";
+import { AppError } from "../../utils/AppError";
+import type {
+	ICreateCouponPayload,
+	IUpdateCouponPayload,
+	IValidateCouponPayload,
+} from "./coupon.interface";
+
+const computeCouponDiscount = (
+	coupon: {
+		id: string;
+		code: string;
+		discountType: DiscountType;
+		discountValue: number;
+		minOrderAmount: number;
+		maxDiscountAmount: number | null;
+		usageLimit: number | null;
+		usedCount: number;
+		startsAt: Date | null;
+		endsAt: Date | null;
+		isActive: boolean;
+	},
+	subtotal: number,
+) => {
+	const now = new Date();
+	if (!coupon.isActive) {
+		throw new AppError(httpStatus.BAD_REQUEST, "এই কুপন কোডটি বর্তমানে সক্রিয় নয়");
+	}
+	if (coupon.startsAt && coupon.startsAt > now) {
+		throw new AppError(
+			httpStatus.BAD_REQUEST,
+			"এই কুপন কোডটির মেয়াদ এখনো শুরু হয়নি",
+		);
+	}
+	if (coupon.endsAt && coupon.endsAt < now) {
+		throw new AppError(
+			httpStatus.BAD_REQUEST,
+			"এই কুপন কোডটির মেয়াদ শেষ হয়ে গেছে",
+		);
+	}
+	if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) {
+		throw new AppError(httpStatus.BAD_REQUEST, "এই কুপন কোডটির ব্যবহারের সীমা শেষ");
+	}
+	if (subtotal < coupon.minOrderAmount) {
+		throw new AppError(
+			httpStatus.BAD_REQUEST,
+			`এই কুপনটি ব্যবহার করতে কমপক্ষে ৳${coupon.minOrderAmount} টাকার অর্ডার করতে হবে`,
+		);
+	}
+
+	let discount =
+		coupon.discountType === DiscountType.PERCENTAGE
+			? Math.floor((subtotal * coupon.discountValue) / 100)
+			: coupon.discountValue;
+
+	if (coupon.maxDiscountAmount !== null) {
+		discount = Math.min(discount, coupon.maxDiscountAmount);
+	}
+	discount = Math.min(discount, subtotal);
+
+	return {
+		couponId: coupon.id,
+		code: coupon.code,
+		discountType: coupon.discountType,
+		discountValue: coupon.discountValue,
+		discount,
+	};
+};
+
+const validateCoupon = async (payload: IValidateCouponPayload) => {
+	const coupon = await prisma.coupon.findUnique({
+		where: { code: payload.code.toUpperCase() },
+	});
+
+	if (!coupon) {
+		throw new AppError(httpStatus.NOT_FOUND, "সঠিক কুপন কোড দিন");
+	}
+
+	return computeCouponDiscount(coupon, payload.subtotal);
+};
+
+const getAllCouponsAdmin = async () => {
+	return prisma.coupon.findMany({
+		orderBy: { createdAt: "desc" },
+	});
+};
+
+const createCoupon = async (payload: ICreateCouponPayload) => {
+	const existing = await prisma.coupon.findUnique({
+		where: { code: payload.code },
+	});
+	if (existing) {
+		throw new AppError(httpStatus.CONFLICT, "Coupon code already exists");
+	}
+	return prisma.coupon.create({ data: payload });
+};
+
+const updateCoupon = async (id: string, payload: IUpdateCouponPayload) => {
+	const existing = await prisma.coupon.findUnique({ where: { id } });
+	if (!existing) {
+		throw new AppError(httpStatus.NOT_FOUND, "Coupon not found");
+	}
+	return prisma.coupon.update({
+		where: { id },
+		data: payload,
+	});
+};
+
+const deleteCoupon = async (id: string) => {
+	const existing = await prisma.coupon.findUnique({ where: { id } });
+	if (!existing) {
+		throw new AppError(httpStatus.NOT_FOUND, "Coupon not found");
+	}
+	await prisma.coupon.delete({ where: { id } });
+	return null;
+};
+
+export const CouponServices = {
+	computeCouponDiscount,
+	validateCoupon,
+	getAllCouponsAdmin,
+	createCoupon,
+	updateCoupon,
+	deleteCoupon,
+};

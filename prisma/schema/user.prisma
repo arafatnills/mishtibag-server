@@ -1,0 +1,17 @@
+model User {
+  id                 String     @id @default(uuid())
+  name               String
+  email              String
+  password           String
+  phone              String?
+  role               Role       @default(ADMIN)
+  status             UserStatus @default(ACTIVE)
+  needPasswordChange Boolean    @default(false)
+  imageUrl           String     @default("")
+  lastLoginAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  @@unique([email])
+  @@map("users")
+}

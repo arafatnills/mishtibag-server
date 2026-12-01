@@ -1,0 +1,74 @@
+// Single row table (id = 1)
+model SiteSetting {
+  id                    Int     @id @default(1)
+  shopName              String  @default("Mishtibag")
+  tagline               String  @default("Pure Goodness, Naturally Yours")
+  logoUrl               String  @default("/logo.png")
+  phone                 String  @default("")
+  whatsapp              String  @default("")
+  email                 String  @default("")
+  address               String  @default("")
+  facebookUrl           String  @default("")
+  youtubeUrl            String  @default("")
+  bkashNumber           String  @default("")
+  bkashAccountType      String  @default("Personal") // Personal | Merchant | Agent
+  bkashInstructions     String  @default("")
+  codNote               String  @default("")
+  announcementText      String  @default("")
+  announcementActive    Boolean @default(true)
+  footerText            String  @default("")
+  freeDeliveryThreshold Int     @default(0) // 0 = disabled
+  lowStockThreshold     Int     @default(10)
+  metaTitle             String  @default("")
+  metaDescription       String  @default("")
+
+  updatedAt DateTime @updatedAt
+
+  @@map("site_settings")
+}
+
+model Banner {
+  id            String  @id @default(uuid())
+  title         String
+  subtitle      String?
+  imageUrl      String
+  imagePublicId String?
+  link          String?
+  buttonText    String?
+  sortOrder     Int     @default(0)
+  isActive      Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("banners")
+}
+
+model Testimonial {
+  id        String  @id @default(uuid())
+  name      String
+  location  String?
+  content   String
+  rating    Int     @default(5)
+  imageUrl  String?
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("testimonials")
+}
+
+model ContactMessage {
+  id        String   @id @default(uuid())
+  name      String
+  phone     String
+  email     String?
+  subject   String?
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("contact_messages")
+}

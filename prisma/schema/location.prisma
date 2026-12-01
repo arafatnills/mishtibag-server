@@ -1,0 +1,48 @@
+model District {
+  id         Int     @id
+  nameEn     String
+  nameBn     String
+  divisionEn String
+  divisionBn String
+
+  // Delivery: per district override wins over the zone charge
+  deliveryZoneId         String?
+  deliveryZone           DeliveryZone? @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  deliveryChargeOverride Int?
+
+  thanas Thana[]
+  orders Order[]
+
+  @@map("districts")
+}
+
+model Thana {
+  id     Int    @id
+  nameEn String
+  nameBn String
+
+  districtId Int
+  district   District @relation(fields: [districtId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  orders Order[]
+
+  @@index([districtId])
+  @@map("thanas")
+}
+
+model DeliveryZone {
+  id        String  @id @default(uuid())
+  name      String
+  nameEn    String?
+  charge    Int
+  isDefault Boolean @default(false) // used for districts without a zone
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  districts District[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("delivery_zones")
+}

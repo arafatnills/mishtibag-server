@@ -1,0 +1,80 @@
+model Product {
+  id               String   @id @default(uuid())
+  nameBn           String
+  nameEn           String
+  slug             String   @unique
+  shortDescription String?
+  description      String   @default("")
+  origin           String?
+  unitType         UnitType @default(KG)
+  unitValue        Float    @default(1) // e.g. 1 => "১ কেজি", 500 (GRAM) => "৫০০ গ্রাম"
+
+  // Prices are whole taka (integers)
+  basePrice Int
+  salePrice Int?
+
+  // Product level stock. When variants exist this is kept equal to the sum of variant stock.
+  stock Int @default(0)
+
+  // Denormalized for filtering / sorting (lowest selling price across active variants or product price)
+  effectivePrice Int @default(0)
+
+  soldCount  Int     @default(0)
+  isActive   Boolean @default(true)
+  isFeatured Boolean @default(false)
+  sortOrder  Int     @default(0)
+
+  metaTitle       String?
+  metaDescription String?
+
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  images   ProductImage[]
+  variants ProductVariant[]
+  offers   Offer[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryId])
+  @@index([effectivePrice])
+  @@map("products")
+}
+
+model ProductImage {
+  id        String   @id @default(uuid())
+  url       String
+  publicId  String?
+  alt       String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("product_images")
+}
+
+model ProductVariant {
+  id        String  @id @default(uuid())
+  nameBn    String // e.g. "৫ কেজি", "হিমসাগর"
+  nameEn    String?
+  sku       String?
+  price     Int
+  salePrice Int?
+  stock     Int     @default(0)
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  offers Offer[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([productId])
+  @@map("product_variants")
+}
