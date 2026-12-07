@@ -59,7 +59,7 @@ const getAllMessagesAdmin = async (rawQuery: IQuery) => {
 	const [data, total, unreadCount] = await Promise.all([
 		prisma.contactMessage.findMany({
 			where,
-			orderBy: { createdAt: query.sortOrder },
+			orderBy: [{ createdAt: query.sortOrder }, { id: query.sortOrder }],
 			skip,
 			take: limit,
 		}),

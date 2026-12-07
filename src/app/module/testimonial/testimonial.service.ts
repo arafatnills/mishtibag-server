@@ -9,7 +9,8 @@ import type {
 const getPublicTestimonials = async () => {
 	return prisma.testimonial.findMany({
 		where: { isActive: true },
-		orderBy: { sortOrder: "asc" },
+		orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+		take: 24,
 	});
 };
 
@@ -54,7 +55,7 @@ const getAllTestimonialsAdmin = async (rawQuery: unknown = {}) => {
 	const [data, total] = await Promise.all([
 		prisma.testimonial.findMany({
 			where,
-			orderBy: { sortOrder: query.sortOrder },
+			orderBy: [{ sortOrder: query.sortOrder }, { id: "asc" }],
 			skip,
 			take: limit,
 		}),

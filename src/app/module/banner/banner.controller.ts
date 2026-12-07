@@ -2,8 +2,10 @@ import type { Request, Response } from "express";
 import httpStatus from "http-status";
 import { AppError } from "../../utils/AppError";
 import { catchAsync } from "../../utils/catchAsync";
+import { parseQuery } from "../../utils/queryValidation";
 import { sendResponse } from "../../utils/sendResponse";
 import { toValidationError } from "../../utils/zodHelpers";
+import type { IBannerUploadFiles } from "./banner.interface";
 import { BannerServices } from "./banner.service";
 import { BannerValidation } from "./banner.validation";
 
@@ -18,8 +20,22 @@ const parseMultipartOrJson = (req: Request) => {
 	return req.body ?? {};
 };
 
+const extractBannerFiles = (req: Request): IBannerUploadFiles => {
+	const filesMap = req.files as
+		| Record<string, Express.Multer.File[]>
+		| undefined;
+	return {
+		image: req.file ?? filesMap?.image?.[0],
+		mobileImage: filesMap?.mobileImage?.[0],
+	};
+};
+
 const getPublicBanners = catchAsync(async (_req: Request, res: Response) => {
 	const result = await BannerServices.getPublicBanners();
+	res.setHeader(
+		"Cache-Control",
+		"public, max-age=30, stale-while-revalidate=60",
+	);
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
 		success: true,
@@ -28,12 +44,29 @@ const getPublicBanners = catchAsync(async (_req: Request, res: Response) => {
 	});
 });
 
-const getAllBannersAdmin = catchAsync(async (_req: Request, res: Response) => {
-	const result = await BannerServices.getAllBannersAdmin();
+const getAllBannersAdmin = catchAsync(async (req: Request, res: Response) => {
+	const query = parseQuery(
+		BannerValidation.AdminBannerListQueryZodSchema,
+		req.query,
+	);
+	const result = await BannerServices.getAllBannersAdmin(query);
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
 		success: true,
 		message: "Banners retrieved successfully",
+		data: result.data,
+		meta: result.meta,
+	});
+});
+
+const getBannerByIdAdmin = catchAsync(async (req: Request, res: Response) => {
+	const result = await BannerServices.getBannerByIdAdmin(
+		req.params.id as string,
+	);
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Banner retrieved successfully",
 		data: result,
 	});
 });
@@ -44,7 +77,8 @@ const createBanner = catchAsync(async (req: Request, res: Response) => {
 	if (!parsed.success) {
 		throw toValidationError(parsed.error);
 	}
-	const result = await BannerServices.createBanner(parsed.data, req.file);
+	const files = extractBannerFiles(req);
+	const result = await BannerServices.createBanner(parsed.data, files);
 	sendResponse(res, {
 		statusCode: httpStatus.CREATED,
 		success: true,
@@ -59,10 +93,11 @@ const updateBanner = catchAsync(async (req: Request, res: Response) => {
 	if (!parsed.success) {
 		throw toValidationError(parsed.error);
 	}
+	const files = extractBannerFiles(req);
 	const result = await BannerServices.updateBanner(
 		req.params.id as string,
 		parsed.data,
-		req.file,
+		files,
 	);
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
@@ -71,6 +106,38 @@ const updateBanner = catchAsync(async (req: Request, res: Response) => {
 		data: result,
 	});
 });
+
+const reorderBanners = catchAsync(async (req: Request, res: Response) => {
+	const parsed = BannerValidation.ReorderBannersZodSchema.safeParse(req.body);
+	if (!parsed.success) {
+		throw toValidationError(parsed.error);
+	}
+	const result = await BannerServices.reorderBanners(parsed.data);
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Banners reordered successfully",
+		data: result,
+	});
+});
+
+const updateAutoplaySettings = catchAsync(
+	async (req: Request, res: Response) => {
+		const parsed = BannerValidation.UpdateBannerAutoplayZodSchema.safeParse(
+			req.body,
+		);
+		if (!parsed.success) {
+			throw toValidationError(parsed.error);
+		}
+		const result = await BannerServices.updateAutoplaySettings(parsed.data);
+		sendResponse(res, {
+			statusCode: httpStatus.OK,
+			success: true,
+			message: "Banner autoplay settings updated successfully",
+			data: result,
+		});
+	},
+);
 
 const deleteBanner = catchAsync(async (req: Request, res: Response) => {
 	await BannerServices.deleteBanner(req.params.id as string);
@@ -85,7 +152,10 @@ const deleteBanner = catchAsync(async (req: Request, res: Response) => {
 export const BannerController = {
 	getPublicBanners,
 	getAllBannersAdmin,
+	getBannerByIdAdmin,
 	createBanner,
 	updateBanner,
+	reorderBanners,
+	updateAutoplaySettings,
 	deleteBanner,
 };

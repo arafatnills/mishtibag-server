@@ -26,6 +26,10 @@ adminRouter.get(
 	TrackingController.getMetaStatus,
 );
 
+adminRouter.get("/meta/logs", auth(Role.ADMIN), TrackingController.getMetaLogs);
+
+adminRouter.get("/meta/logs", auth(Role.ADMIN), TrackingController.getMetaLogs);
+
 adminRouter.patch(
 	"/meta/settings",
 	auth(Role.ADMIN),

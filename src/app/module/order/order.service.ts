@@ -161,6 +161,7 @@ const createOrder = async (
 	let discount = 0;
 	let couponId: string | null = null;
 	let couponCode: string | null = null;
+	let couponUsageLimit: number | null = null;
 
 	if (payload.couponCode) {
 		const coupon = await prisma.coupon.findUnique({
@@ -173,6 +174,7 @@ const createOrder = async (
 		discount = couponResult.discount;
 		couponId = couponResult.couponId;
 		couponCode = couponResult.code;
+		couponUsageLimit = coupon.usageLimit;
 	}
 
 	// 4. Calculate delivery charge from district
@@ -229,10 +231,19 @@ const createOrder = async (
 		}
 
 		if (couponId) {
-			await tx.coupon.update({
-				where: { id: couponId },
+			const updatedCoupon = await tx.coupon.updateMany({
+				where:
+					couponUsageLimit !== null
+						? { id: couponId, usedCount: { lt: couponUsageLimit } }
+						: { id: couponId },
 				data: { usedCount: { increment: 1 } },
 			});
+			if (updatedCoupon.count === 0) {
+				throw new AppError(
+					httpStatus.BAD_REQUEST,
+					"এই কুপন কোডটির ব্যবহারের সীমা শেষ",
+				);
+			}
 		}
 
 		const counter = await tx.orderCounter.upsert({
@@ -460,7 +471,7 @@ const trackOrder = async (query: ITrackOrderQuery) => {
 			prisma.order.findMany({
 				where: { phone },
 				select: publicOrderSelect,
-				orderBy: { createdAt: "desc" },
+				orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 				skip,
 				take: limit,
 			}),
@@ -512,7 +523,7 @@ const trackOrder = async (query: ITrackOrderQuery) => {
 		prisma.order.findMany({
 			where: { phone },
 			select: publicOrderSelect,
-			orderBy: { createdAt: "desc" },
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 			skip,
 			take: limit,
 		}),
@@ -653,7 +664,7 @@ const getAllOrdersAdmin = async (rawQuery: IOrderQuery) => {
 				},
 				_count: { select: { items: true } },
 			},
-			orderBy: { [query.sortBy]: query.sortOrder },
+			orderBy: [{ [query.sortBy]: query.sortOrder }, { id: "asc" }],
 			skip,
 			take: limit,
 		}),

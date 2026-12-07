@@ -1,6 +1,9 @@
 import httpStatus from "http-status";
+import z from "zod";
+import type { Prisma } from "../../../generated/prisma/client";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/AppError";
+import { parseQuery } from "../../utils/queryValidation";
 import type {
 	ICreateOfferPayload,
 	IUpdateOfferPayload,
@@ -31,25 +34,47 @@ const offerInclude = {
 	},
 };
 
-const getPublicActiveOffers = async () => {
-	const now = new Date();
-	return prisma.offer.findMany({
-		where: {
-			isActive: true,
-			product: { isActive: true },
-			AND: [
-				{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
-				{ OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
-			],
-		},
-		include: offerInclude,
-		orderBy: { createdAt: "desc" },
-	});
-};
+const PublicOfferQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(50).default(12),
+});
 
-import z from "zod";
-import type { Prisma } from "../../../generated/prisma/client";
-import { parseQuery } from "../../utils/queryValidation";
+const getPublicActiveOffers = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(PublicOfferQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+	const now = new Date();
+	const where: Prisma.OfferWhereInput = {
+		isActive: true,
+		product: { isActive: true },
+		AND: [
+			{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+			{ OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
+		],
+	};
+
+	const [data, total] = await Promise.all([
+		prisma.offer.findMany({
+			where,
+			include: offerInclude,
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+			skip,
+			take: limit,
+		}),
+		prisma.offer.count({ where }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
+		},
+	};
+};
 
 const AdminOfferQueryZodSchema = z.object({
 	page: z.coerce.number().int().min(1).default(1),
@@ -93,7 +118,7 @@ const getAllOffersAdmin = async (rawQuery: unknown = {}) => {
 		prisma.offer.findMany({
 			where,
 			include: offerInclude,
-			orderBy: { createdAt: query.sortOrder },
+			orderBy: [{ createdAt: query.sortOrder }, { id: query.sortOrder }],
 			skip,
 			take: limit,
 		}),

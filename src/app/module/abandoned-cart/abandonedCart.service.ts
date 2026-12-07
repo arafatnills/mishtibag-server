@@ -351,7 +351,7 @@ const getAbandonedCartsAdmin = async (rawQuery: unknown = {}) => {
 	const [rows, total, summary] = await Promise.all([
 		prisma.abandonedCart.findMany({
 			where,
-			orderBy: { [query.sortBy]: query.sortOrder },
+			orderBy: [{ [query.sortBy]: query.sortOrder }, { id: "asc" }],
 			skip,
 			take: limit,
 		}),

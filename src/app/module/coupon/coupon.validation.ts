@@ -9,7 +9,7 @@ import {
 	optionalInt,
 } from "../../utils/zodHelpers";
 
-export const CreateCouponZodSchema = z.object({
+const CouponBaseShape = {
 	code: z
 		.string()
 		.trim()
@@ -20,15 +20,21 @@ export const CreateCouponZodSchema = z.object({
 	discountValue: coercedInt(
 		z.number().min(1, "Discount value must be positive"),
 	),
-	minOrderAmount: optionalInt(z.number().min(0)).default(0),
+	minOrderAmount: optionalInt(z.number().min(0)),
 	maxDiscountAmount: nullableInt(z.number().min(1)),
 	usageLimit: nullableInt(z.number().min(1)),
 	startsAt: nullableDate(),
 	endsAt: nullableDate(),
 	isActive: optionalBoolean(),
+};
+
+export const CreateCouponZodSchema = z.object({
+	...CouponBaseShape,
+	minOrderAmount: optionalInt(z.number().min(0)).default(0),
+	usageLimit: nullableInt(z.number().min(1)).default(1),
 });
 
-export const UpdateCouponZodSchema = CreateCouponZodSchema.partial();
+export const UpdateCouponZodSchema = z.object(CouponBaseShape).partial();
 
 export const ValidateCouponZodSchema = z.object({
 	code: z

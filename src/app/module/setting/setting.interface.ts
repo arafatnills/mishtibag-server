@@ -17,6 +17,8 @@ export interface IUpdateSiteSettingPayload {
 	footerText?: string;
 	freeDeliveryThreshold?: number;
 	lowStockThreshold?: number;
+	bannerAutoplayEnabled?: boolean;
+	bannerAutoplaySeconds?: number;
 	metaTitle?: string;
 	metaDescription?: string;
 }

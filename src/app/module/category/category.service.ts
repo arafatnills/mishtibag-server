@@ -18,7 +18,8 @@ const getPublicCategories = async () => {
 				},
 			},
 		},
-		orderBy: { sortOrder: "asc" },
+		orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+		take: 100,
 	});
 };
 
@@ -68,7 +69,7 @@ const getAllCategoriesAdmin = async (rawQuery: unknown = {}) => {
 					select: { products: true },
 				},
 			},
-			orderBy: { [query.sortBy]: query.sortOrder },
+			orderBy: [{ [query.sortBy]: query.sortOrder }, { id: "asc" }],
 			skip,
 			take: limit,
 		}),

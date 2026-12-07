@@ -30,7 +30,7 @@ const getPaymentsAdmin = async (query: IPaymentQuery) => {
 					},
 				},
 			},
-			orderBy: { createdAt: "desc" },
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 			skip,
 			take: limit,
 		}),

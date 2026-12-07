@@ -19,12 +19,14 @@ const getCustomerOrdersAdmin = catchAsync(
 	async (req: Request, res: Response) => {
 		const result = await CustomerServices.getCustomerOrdersAdmin(
 			req.params.phone as string,
+			req.query,
 		);
 		sendResponse(res, {
 			statusCode: httpStatus.OK,
 			success: true,
 			message: "Customer orders retrieved successfully",
-			data: result,
+			data: result.data,
+			meta: result.meta,
 		});
 	},
 );

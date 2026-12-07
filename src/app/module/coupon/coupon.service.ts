@@ -124,7 +124,7 @@ const getAllCouponsAdmin = async (rawQuery: unknown = {}) => {
 	const [data, total] = await Promise.all([
 		prisma.coupon.findMany({
 			where,
-			orderBy: { createdAt: query.sortOrder },
+			orderBy: [{ createdAt: query.sortOrder }, { id: query.sortOrder }],
 			skip,
 			take: limit,
 		}),

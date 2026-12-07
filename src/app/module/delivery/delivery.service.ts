@@ -10,7 +10,8 @@ import type {
 const getPublicZones = async () => {
 	return prisma.deliveryZone.findMany({
 		where: { isActive: true },
-		orderBy: { sortOrder: "asc" },
+		orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+		take: 50,
 	});
 };
 
@@ -57,7 +58,7 @@ const getAllZonesAdmin = async (rawQuery: unknown = {}) => {
 					select: { districts: true },
 				},
 			},
-			orderBy: { sortOrder: "asc" },
+			orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
 			skip,
 			take: limit,
 		}),

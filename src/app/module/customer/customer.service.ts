@@ -37,7 +37,7 @@ const getCustomersAdmin = async (rawQuery: IQuery) => {
 			orderStatus: true,
 			createdAt: true,
 		},
-		orderBy: { createdAt: "desc" },
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 	});
 
 	const customerMap = new Map<
@@ -109,13 +109,15 @@ const getCustomersAdmin = async (rawQuery: IQuery) => {
 
 	customers.sort((a, b) => {
 		const dir = query.sortOrder === "asc" ? 1 : -1;
+		let diff = 0;
 		if (query.sortBy === "totalSpent") {
-			return (a.totalSpent - b.totalSpent) * dir;
+			diff = (a.totalSpent - b.totalSpent) * dir;
+		} else if (query.sortBy === "totalOrders") {
+			diff = (a.totalOrders - b.totalOrders) * dir;
+		} else {
+			diff = (a.lastOrderAt.getTime() - b.lastOrderAt.getTime()) * dir;
 		}
-		if (query.sortBy === "totalOrders") {
-			return (a.totalOrders - b.totalOrders) * dir;
-		}
-		return (a.lastOrderAt.getTime() - b.lastOrderAt.getTime()) * dir;
+		return diff !== 0 ? diff : a.phone.localeCompare(b.phone);
 	});
 
 	const total = customers.length;
@@ -132,15 +134,40 @@ const getCustomersAdmin = async (rawQuery: IQuery) => {
 	};
 };
 
-const getCustomerOrdersAdmin = async (phone: string) => {
-	return prisma.order.findMany({
-		where: { phone },
-		include: {
-			items: true,
-			payment: true,
+const CustomerOrdersQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+
+const getCustomerOrdersAdmin = async (phone: string, rawQuery: IQuery = {}) => {
+	const query = parseQuery(CustomerOrdersQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const [data, total] = await Promise.all([
+		prisma.order.findMany({
+			where: { phone },
+			include: {
+				items: true,
+				payment: true,
+			},
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+			skip,
+			take: limit,
+		}),
+		prisma.order.count({ where: { phone } }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
 		},
-		orderBy: { createdAt: "desc" },
-	});
+	};
 };
 
 export const CustomerServices = {

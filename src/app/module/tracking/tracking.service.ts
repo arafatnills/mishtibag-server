@@ -1,6 +1,8 @@
+import z from "zod";
 import { TrackingStatus } from "../../../generated/prisma/enums";
 import config from "../../config";
 import { prisma } from "../../lib/prisma";
+import { parseQuery } from "../../utils/queryValidation";
 import { sendMetaEvent, splitName } from "./meta.service";
 import type {
 	IMetaCustomDataInput,
@@ -242,7 +244,7 @@ const trackServerPurchase = async (
 const getMetaTrackingStatus = async () => {
 	const enabled = await getSiteMetaSetting();
 	const recentLogs = await prisma.trackingLog.findMany({
-		orderBy: { createdAt: "desc" },
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 		take: 20,
 		select: {
 			id: true,
@@ -324,11 +326,61 @@ const sendMetaTestEvent = async (
 	return result;
 };
 
+const MetaLogsQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(50).default(10),
+	status: z.enum(TrackingStatus).optional(),
+	eventName: z.string().trim().optional(),
+});
+
+const getMetaTrackingLogs = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(MetaLogsQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const where = {
+		...(query.status ? { status: query.status } : {}),
+		...(query.eventName ? { eventName: query.eventName } : {}),
+	};
+
+	const [data, total] = await Promise.all([
+		prisma.trackingLog.findMany({
+			where,
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+			skip,
+			take: limit,
+			select: {
+				id: true,
+				eventName: true,
+				eventId: true,
+				orderId: true,
+				status: true,
+				httpStatus: true,
+				errorMessage: true,
+				createdAt: true,
+			},
+		}),
+		prisma.trackingLog.count({ where }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
+		},
+	};
+};
+
 export const TrackingServices = {
 	trackServerEvent,
 	trackPublicMirroredEvent,
 	trackServerPurchase,
 	getMetaTrackingStatus,
+	getMetaTrackingLogs,
 	updateMetaTrackingSettings,
 	sendMetaTestEvent,
 };

@@ -39,8 +39,21 @@ const sendWhatsAppTest = catchAsync(async (_req: Request, res: Response) => {
 	});
 });
 
+const getWhatsAppLogs = catchAsync(async (req: Request, res: Response) => {
+	res.setHeader("Cache-Control", "no-store");
+	const result = await NotificationServices.getWhatsAppLogs(req.query);
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "WhatsApp notification logs retrieved successfully",
+		data: result.data,
+		meta: result.meta,
+	});
+});
+
 export const NotificationController = {
 	getWhatsAppStatus,
+	getWhatsAppLogs,
 	updateWhatsAppSettings,
 	sendWhatsAppTest,
 };

@@ -6,20 +6,37 @@ import { BannerController } from "./banner.controller";
 
 const router = Router();
 
+const uploadBannerImages = upload.fields([
+	{ name: "image", maxCount: 1 },
+	{ name: "mobileImage", maxCount: 1 },
+]);
+
 router.get("/", BannerController.getPublicBanners);
 router.get("/admin/all", auth(Role.ADMIN), BannerController.getAllBannersAdmin);
+router.get("/admin/:id", auth(Role.ADMIN), BannerController.getBannerByIdAdmin);
+router.patch(
+	"/admin/reorder",
+	auth(Role.ADMIN),
+	BannerController.reorderBanners,
+);
+router.patch("/reorder", auth(Role.ADMIN), BannerController.reorderBanners);
+router.patch(
+	"/admin/autoplay",
+	auth(Role.ADMIN),
+	BannerController.updateAutoplaySettings,
+);
 
 router.post(
 	"/",
 	auth(Role.ADMIN),
-	upload.single("image"),
+	uploadBannerImages,
 	BannerController.createBanner,
 );
 
 router.patch(
 	"/:id",
 	auth(Role.ADMIN),
-	upload.single("image"),
+	uploadBannerImages,
 	BannerController.updateBanner,
 );
 

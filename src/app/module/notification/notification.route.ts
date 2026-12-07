@@ -14,6 +14,12 @@ router.get(
 	NotificationController.getWhatsAppStatus,
 );
 
+router.get(
+	"/whatsapp/logs",
+	auth(Role.ADMIN),
+	NotificationController.getWhatsAppLogs,
+);
+
 router.patch(
 	"/whatsapp/settings",
 	auth(Role.ADMIN),

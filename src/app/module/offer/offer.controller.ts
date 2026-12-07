@@ -5,13 +5,14 @@ import { sendResponse } from "../../utils/sendResponse";
 import { OfferServices } from "./offer.service";
 
 const getPublicActiveOffers = catchAsync(
-	async (_req: Request, res: Response) => {
-		const result = await OfferServices.getPublicActiveOffers();
+	async (req: Request, res: Response) => {
+		const result = await OfferServices.getPublicActiveOffers(req.query);
 		sendResponse(res, {
 			statusCode: httpStatus.OK,
 			success: true,
 			message: "Active offers retrieved successfully",
-			data: result,
+			data: result.data,
+			meta: result.meta,
 		});
 	},
 );

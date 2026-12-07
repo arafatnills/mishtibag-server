@@ -1,6 +1,8 @@
+import z from "zod";
 import { NotificationStatus } from "../../../generated/prisma/enums";
 import config, { parseWhatsAppAdminNumbers } from "../../config";
 import { prisma } from "../../lib/prisma";
+import { parseQuery } from "../../utils/queryValidation";
 import type {
 	IWhatsAppAlertResult,
 	IWhatsAppOrderInput,
@@ -156,7 +158,7 @@ const getWhatsAppStatus = async () => {
 
 	const recentLogs = await prisma.notificationLog.findMany({
 		where: { channel: "WHATSAPP" },
-		orderBy: { createdAt: "desc" },
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 		take: 20,
 		select: {
 			id: true,
@@ -284,9 +286,60 @@ const sendWhatsAppTestAlert = async (
 	return result;
 };
 
+const WhatsAppLogsQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(50).default(10),
+	status: z.enum(NotificationStatus).optional(),
+});
+
+const getWhatsAppLogs = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(WhatsAppLogsQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const where = {
+		channel: "WHATSAPP" as const,
+		...(query.status ? { status: query.status } : {}),
+	};
+
+	const [data, total] = await Promise.all([
+		prisma.notificationLog.findMany({
+			where,
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+			skip,
+			take: limit,
+			select: {
+				id: true,
+				type: true,
+				channel: true,
+				orderId: true,
+				orderNumber: true,
+				status: true,
+				errorCode: true,
+				errorMessage: true,
+				providerMessageId: true,
+				createdAt: true,
+			},
+		}),
+		prisma.notificationLog.count({ where }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
+		},
+	};
+};
+
 export const NotificationServices = {
 	notifyNewOrder,
 	getWhatsAppStatus,
+	getWhatsAppLogs,
 	updateWhatsAppSettings,
 	sendWhatsAppTestAlert,
 };

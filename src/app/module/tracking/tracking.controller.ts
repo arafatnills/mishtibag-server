@@ -42,6 +42,18 @@ const getMetaStatus = catchAsync(async (_req: Request, res: Response) => {
 	});
 });
 
+const getMetaLogs = catchAsync(async (req: Request, res: Response) => {
+	res.setHeader("Cache-Control", "no-store");
+	const result = await TrackingServices.getMetaTrackingLogs(req.query);
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Meta tracking logs retrieved successfully",
+		data: result.data,
+		meta: result.meta,
+	});
+});
+
 const updateMetaSettings = catchAsync(async (req: Request, res: Response) => {
 	res.setHeader("Cache-Control", "no-store");
 	const result = await TrackingServices.updateMetaTrackingSettings(
@@ -71,6 +83,7 @@ const sendMetaTest = catchAsync(async (req: Request, res: Response) => {
 export const TrackingController = {
 	trackPublicEvent,
 	getMetaStatus,
+	getMetaLogs,
 	updateMetaSettings,
 	sendMetaTest,
 };

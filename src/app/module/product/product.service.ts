@@ -151,20 +151,21 @@ const getPublicProducts = async (query: IProductQuery) => {
 	let orderBy: Prisma.ProductOrderByWithRelationInput[] = [
 		{ sortOrder: "asc" },
 		{ createdAt: "desc" },
+		{ id: "asc" },
 	];
 
 	switch (query.sort) {
 		case "price_asc":
-			orderBy = [{ effectivePrice: "asc" }];
+			orderBy = [{ effectivePrice: "asc" }, { id: "asc" }];
 			break;
 		case "price_desc":
-			orderBy = [{ effectivePrice: "desc" }];
+			orderBy = [{ effectivePrice: "desc" }, { id: "asc" }];
 			break;
 		case "popular":
-			orderBy = [{ soldCount: "desc" }, { createdAt: "desc" }];
+			orderBy = [{ soldCount: "desc" }, { createdAt: "desc" }, { id: "asc" }];
 			break;
 		case "newest":
-			orderBy = [{ createdAt: "desc" }];
+			orderBy = [{ createdAt: "desc" }, { id: "asc" }];
 			break;
 	}
 
@@ -287,8 +288,8 @@ const getAllProductsAdmin = async (rawQuery: IProductQuery) => {
 
 	const orderBy: Prisma.ProductOrderByWithRelationInput[] =
 		query.sortBy === "sortOrder"
-			? [{ sortOrder: query.sortOrder }, { createdAt: "desc" }]
-			: [{ [query.sortBy]: query.sortOrder }];
+			? [{ sortOrder: query.sortOrder }, { createdAt: "desc" }, { id: "asc" }]
+			: [{ [query.sortBy]: query.sortOrder }, { id: "asc" }];
 
 	const [data, total] = await Promise.all([
 		prisma.product.findMany({

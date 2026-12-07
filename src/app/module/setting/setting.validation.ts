@@ -36,6 +36,8 @@ export const UpdateSiteSettingZodSchema = z.object({
 	footerTextEn: nullableString(),
 	freeDeliveryThreshold: optionalInt(z.number().min(0)),
 	lowStockThreshold: optionalInt(z.number().min(1)),
+	bannerAutoplayEnabled: optionalBoolean(),
+	bannerAutoplaySeconds: optionalInt(z.number().min(2).max(10)),
 	metaTitle: optionalEmptyString(),
 	metaDescription: optionalEmptyString(),
 });

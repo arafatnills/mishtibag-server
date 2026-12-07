@@ -32,6 +32,8 @@ model SiteSetting {
   whatsappAlertsEnabled Boolean @default(true)
   whatsappExtraNumbers  String  @default("")
   metaTrackingEnabled   Boolean @default(true)
+  bannerAutoplayEnabled Boolean @default(true)
+  bannerAutoplaySeconds Int     @default(3)
 
   updatedAt DateTime @updatedAt
 
@@ -39,23 +41,32 @@ model SiteSetting {
 }
 
 model Banner {
-  id            String  @id @default(uuid())
-  title         String
-  titleEn       String?
-  subtitle      String?
-  subtitleEn    String?
-  imageUrl      String
-  imagePublicId String?
-  link          String?
-  buttonText    String?
-  buttonTextEn  String?
-  sortOrder     Int     @default(0)
-  isActive      Boolean @default(true)
+  id                  String    @id @default(uuid())
+  title               String
+  titleEn             String?
+  subtitle            String?
+  subtitleEn          String?
+  imageUrl            String
+  imagePublicId       String?
+  mobileImageUrl      String?
+  mobileImagePublicId String?
+  altText             String?
+  altTextEn           String?
+  link                String?
+  buttonText          String?
+  buttonTextEn        String?
+  sortOrder           Int       @default(0)
+  isActive            Boolean   @default(true)
+  startsAt            DateTime?
+  endsAt              DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([isActive])
+  @@index([sortOrder])
+  @@index([isActive, sortOrder])
+  @@index([startsAt, endsAt])
   @@map("banners")
 }
 
@@ -76,6 +87,7 @@ model Testimonial {
   updatedAt DateTime @updatedAt
 
   @@index([isActive])
+  @@index([isActive, sortOrder])
   @@map("testimonials")
 }
 

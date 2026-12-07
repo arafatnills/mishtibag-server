@@ -117,6 +117,14 @@ See [docs/PROGRESS_BAR_AND_ABANDONED_CART.md](./docs/PROGRESS_BAR_AND_ABANDONED_
 
 ---
 
+## Hero Banner Slider & Numbered Pagination
+
+See [docs/HERO_BANNERS_AND_PAGINATION.md](./docs/HERO_BANNERS_AND_PAGINATION.md) for:
+- Admin hero banner management, image dimension specs, scheduling, reordering, and autoplay settings
+- Server pagination convention (`meta`) and client `PAGINATION_LIMITS` / `PaginationNav` URL rules
+
+---
+
 ## Frontend Setup (`mishtibag-Client`)
 
 ### 1. Environment Variables

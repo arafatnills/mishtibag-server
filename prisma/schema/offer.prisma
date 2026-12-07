@@ -20,6 +20,8 @@ model Offer {
   updatedAt DateTime @updatedAt
 
   @@index([productId])
+  @@index([isActive, createdAt])
+  @@index([startsAt, endsAt])
   @@map("offers")
 }
 
@@ -43,5 +45,6 @@ model Coupon {
   updatedAt DateTime @updatedAt
 
   @@index([isActive])
+  @@index([isActive, createdAt])
   @@map("coupons")
 }
