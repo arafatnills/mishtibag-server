@@ -81,10 +81,65 @@ const validateCoupon = async (payload: IValidateCouponPayload) => {
 	return computeCouponDiscount(coupon, payload.subtotal);
 };
 
-const getAllCouponsAdmin = async () => {
-	return prisma.coupon.findMany({
-		orderBy: { createdAt: "desc" },
-	});
+import z from "zod";
+import type { Prisma } from "../../../generated/prisma/client";
+import { parseQuery } from "../../utils/queryValidation";
+
+const AdminCouponQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(100).default(50),
+	search: z.string().trim().optional(),
+	status: z.enum(["active", "inactive"]).optional(),
+	discountType: z.enum(DiscountType).optional(),
+	sortOrder: z.enum(["asc", "desc"]).default("desc"),
+});
+
+const getAllCouponsAdmin = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(AdminCouponQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const andConditions: Prisma.CouponWhereInput[] = [];
+	if (query.search) {
+		andConditions.push({
+			OR: [
+				{ code: { contains: query.search, mode: "insensitive" } },
+				{ description: { contains: query.search, mode: "insensitive" } },
+			],
+		});
+	}
+	if (query.status === "active") {
+		andConditions.push({ isActive: true });
+	} else if (query.status === "inactive") {
+		andConditions.push({ isActive: false });
+	}
+	if (query.discountType) {
+		andConditions.push({ discountType: query.discountType });
+	}
+
+	const where: Prisma.CouponWhereInput =
+		andConditions.length > 0 ? { AND: andConditions } : {};
+
+	const [data, total] = await Promise.all([
+		prisma.coupon.findMany({
+			where,
+			orderBy: { createdAt: query.sortOrder },
+			skip,
+			take: limit,
+		}),
+		prisma.coupon.count({ where }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
+		},
+	};
 };
 
 const createCoupon = async (payload: ICreateCouponPayload) => {

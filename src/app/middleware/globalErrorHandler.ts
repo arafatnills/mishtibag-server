@@ -17,11 +17,15 @@ export const globalErrorHandler = async (
 	let statusCode: number = httpStatus.INTERNAL_SERVER_ERROR;
 	let errorMessage = "Internal Server Error";
 	let errorName = "InternalServerError";
+	let errorCode: string | undefined;
+	let issues: Array<{ path: string; message: string }> | undefined;
 
 	if (err instanceof AppError) {
 		statusCode = err.statusCode;
 		errorMessage = err.message;
 		errorName = err.name;
+		errorCode = err.errorCode;
+		issues = err.issues;
 	} else if (err instanceof Prisma.PrismaClientValidationError) {
 		statusCode = httpStatus.BAD_REQUEST;
 		errorMessage = "You have provided incorrect field type or missing fields";
@@ -69,8 +73,10 @@ export const globalErrorHandler = async (
 	res.status(statusCode).json({
 		success: false,
 		statusCode,
+		errorCode,
 		name: errorName,
 		message: errorMessage,
+		issues,
 		error: config.node_env === "development" ? err : undefined,
 		stack:
 			config.node_env === "development" && err instanceof Error

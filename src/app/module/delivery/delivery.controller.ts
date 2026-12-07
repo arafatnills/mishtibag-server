@@ -14,13 +14,14 @@ const getPublicZones = catchAsync(async (_req: Request, res: Response) => {
 	});
 });
 
-const getAllZonesAdmin = catchAsync(async (_req: Request, res: Response) => {
-	const result = await DeliveryServices.getAllZonesAdmin();
+const getAllZonesAdmin = catchAsync(async (req: Request, res: Response) => {
+	const result = await DeliveryServices.getAllZonesAdmin(req.query);
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
 		success: true,
 		message: "Delivery zones retrieved successfully",
-		data: result,
+		data: result.data,
+		meta: result.meta,
 	});
 });
 

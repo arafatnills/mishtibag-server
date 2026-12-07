@@ -1,13 +1,21 @@
 import httpStatus from "http-status";
 import type { Prisma } from "../../../generated/prisma/client";
-import { OrderStatus, PaymentMethod } from "../../../generated/prisma/enums";
+import {
+	OrderStatus,
+	PaymentMethod,
+	PaymentStatus,
+} from "../../../generated/prisma/enums";
 import { prisma } from "../../lib/prisma";
 import type { RequestUser } from "../../middleware/checkAuth";
 import { AppError } from "../../utils/AppError";
 import { calculateLineOffer, getPagination } from "../../utils/helpers";
+import { AbandonedCartServices } from "../abandoned-cart/abandonedCart.service";
 import { CouponServices } from "../coupon/coupon.service";
 import { DeliveryServices } from "../delivery/delivery.service";
+import { NotificationServices } from "../notification/notification.service";
 import { getPaymentProvider } from "../payment/payment.provider";
+import type { IRequestMetaContext } from "../tracking/tracking.interface";
+import { TrackingServices } from "../tracking/tracking.service";
 import type {
 	ICreateOrderPayload,
 	IOrderQuery,
@@ -19,6 +27,7 @@ import type {
 const createOrder = async (
 	payload: ICreateOrderPayload,
 	ipAddress?: string,
+	reqMeta: IRequestMetaContext = {},
 ) => {
 	// 1. Validate district & thana relationship
 	const [district, thana] = await Promise.all([
@@ -289,6 +298,21 @@ const createOrder = async (
 		});
 	});
 
+	// Run WhatsApp alert, Meta CAPI Purchase & abandoned-cart recovery in parallel after DB commit
+	await Promise.allSettled([
+		NotificationServices.notifyNewOrder(createdOrder),
+		TrackingServices.trackServerPurchase(
+			createdOrder,
+			payload.metaTracking,
+			reqMeta,
+		),
+		AbandonedCartServices.markRecoveredForOrder({
+			orderId: createdOrder.id,
+			phone: createdOrder.phone,
+			clientToken: payload.abandonedCartToken,
+		}),
+	]);
+
 	return createdOrder;
 };
 
@@ -511,24 +535,66 @@ const trackOrder = async (query: ITrackOrderQuery) => {
 	};
 };
 
-const getAllOrdersAdmin = async (query: IOrderQuery) => {
-	const { page, limit, skip } = getPagination(query);
+import z from "zod";
+import {
+	normalizePhoneSearch,
+	parseDhakaDateEnd,
+	parseDhakaDateStart,
+} from "../../utils/helpers";
+import { parseQuery } from "../../utils/queryValidation";
+
+const AdminOrdersQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(100).default(15),
+	search: z.string().trim().optional(),
+	searchTerm: z.string().trim().optional(),
+	status: z.enum(OrderStatus).optional(),
+	orderStatus: z.enum(OrderStatus).optional(),
+	paymentStatus: z.enum(PaymentStatus).optional(),
+	paymentMethod: z.enum(PaymentMethod).optional(),
+	district: z.coerce.number().int().positive().optional(),
+	districtId: z.coerce.number().int().positive().optional(),
+	thana: z.coerce.number().int().positive().optional(),
+	thanaId: z.coerce.number().int().positive().optional(),
+	dateFrom: z.string().trim().optional(),
+	startDate: z.string().trim().optional(),
+	dateTo: z.string().trim().optional(),
+	endDate: z.string().trim().optional(),
+	minTotal: z.coerce.number().int().min(0).optional(),
+	maxTotal: z.coerce.number().int().min(0).optional(),
+	sortBy: z
+		.enum(["createdAt", "grandTotal", "orderNumber"])
+		.default("createdAt"),
+	sortOrder: z.enum(["asc", "desc"]).default("desc"),
+});
+
+const getAllOrdersAdmin = async (rawQuery: IOrderQuery) => {
+	const query = parseQuery(AdminOrdersQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
 	const search = (query.search || query.searchTerm || "").trim();
 
 	const andConditions: Prisma.OrderWhereInput[] = [];
 
 	if (search) {
-		andConditions.push({
-			OR: [
-				{ orderNumber: { contains: search, mode: "insensitive" } },
-				{ phone: { contains: search, mode: "insensitive" } },
-				{ customerName: { contains: search, mode: "insensitive" } },
-			],
-		});
+		const normalizedPhone = normalizePhoneSearch(search);
+		const orList: Prisma.OrderWhereInput[] = [
+			{ orderNumber: { contains: search, mode: "insensitive" } },
+			{ phone: { contains: search, mode: "insensitive" } },
+			{ customerName: { contains: search, mode: "insensitive" } },
+		];
+		if (normalizedPhone && normalizedPhone !== search) {
+			orList.push({
+				phone: { contains: normalizedPhone, mode: "insensitive" },
+			});
+		}
+		andConditions.push({ OR: orList });
 	}
 
-	if (query.orderStatus) {
-		andConditions.push({ orderStatus: query.orderStatus });
+	const effectiveOrderStatus = query.status || query.orderStatus;
+	if (effectiveOrderStatus) {
+		andConditions.push({ orderStatus: effectiveOrderStatus });
 	}
 	if (query.paymentStatus) {
 		andConditions.push({ paymentStatus: query.paymentStatus });
@@ -536,21 +602,37 @@ const getAllOrdersAdmin = async (query: IOrderQuery) => {
 	if (query.paymentMethod) {
 		andConditions.push({ paymentMethod: query.paymentMethod });
 	}
-	if (query.districtId) {
-		const dId = Number(query.districtId);
-		if (!Number.isNaN(dId)) {
-			andConditions.push({ districtId: dId });
+	const effectiveDistrict = query.district || query.districtId;
+	if (effectiveDistrict) {
+		andConditions.push({ districtId: effectiveDistrict });
+	}
+	const effectiveThana = query.thana || query.thanaId;
+	if (effectiveThana) {
+		andConditions.push({ thanaId: effectiveThana });
+	}
+
+	const fromStr = query.dateFrom || query.startDate;
+	const toStr = query.dateTo || query.endDate;
+	if (fromStr || toStr) {
+		const createdAt: Prisma.DateTimeFilter = {};
+		if (fromStr) {
+			const start = parseDhakaDateStart(fromStr);
+			if (start) createdAt.gte = start;
+		}
+		if (toStr) {
+			const end = parseDhakaDateEnd(toStr);
+			if (end) createdAt.lte = end;
+		}
+		if (createdAt.gte || createdAt.lte) {
+			andConditions.push({ createdAt });
 		}
 	}
-	if (query.startDate || query.endDate) {
-		const createdAt: Prisma.DateTimeFilter = {};
-		if (query.startDate) createdAt.gte = new Date(query.startDate);
-		if (query.endDate) {
-			const end = new Date(query.endDate);
-			end.setHours(23, 59, 59, 999);
-			createdAt.lte = end;
-		}
-		andConditions.push({ createdAt });
+
+	if (query.minTotal !== undefined || query.maxTotal !== undefined) {
+		const grandTotal: Prisma.IntFilter = {};
+		if (query.minTotal !== undefined) grandTotal.gte = query.minTotal;
+		if (query.maxTotal !== undefined) grandTotal.lte = query.maxTotal;
+		andConditions.push({ grandTotal });
 	}
 
 	const where: Prisma.OrderWhereInput =
@@ -571,7 +653,7 @@ const getAllOrdersAdmin = async (query: IOrderQuery) => {
 				},
 				_count: { select: { items: true } },
 			},
-			orderBy: { createdAt: "desc" },
+			orderBy: { [query.sortBy]: query.sortOrder },
 			skip,
 			take: limit,
 		}),

@@ -1,0 +1,24 @@
+model AbandonedCart {
+  id               String              @id @default(uuid())
+  clientToken      String              @unique
+  phone            String
+  name             String?
+  districtName     String?
+  thanaName        String?
+  items            Json
+  subtotal         Int
+  language         String              @default("bn")
+  utmSource        String?
+  status           AbandonedCartStatus @default(ACTIVE)
+  contactedAt      DateTime?
+  adminNote        String?
+  recoveredOrderId String?
+  lastActivityAt   DateTime            @default(now())
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([phone])
+  @@index([status])
+  @@index([lastActivityAt])
+  @@map("abandoned_carts")
+}

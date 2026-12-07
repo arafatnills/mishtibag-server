@@ -23,7 +23,9 @@ const main = async () => {
 	}
 };
 
-main();
+if (!process.env.VERCEL) {
+	main();
+}
 
 // Vercel (@vercel/node) uses the default export as the request handler
 export default app;

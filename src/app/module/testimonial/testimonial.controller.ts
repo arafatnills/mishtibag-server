@@ -17,13 +17,14 @@ const getPublicTestimonials = catchAsync(
 );
 
 const getAllTestimonialsAdmin = catchAsync(
-	async (_req: Request, res: Response) => {
-		const result = await TestimonialServices.getAllTestimonialsAdmin();
+	async (req: Request, res: Response) => {
+		const result = await TestimonialServices.getAllTestimonialsAdmin(req.query);
 		sendResponse(res, {
 			statusCode: httpStatus.OK,
 			success: true,
 			message: "Testimonials retrieved successfully",
-			data: result,
+			data: result.data,
+			meta: result.meta,
 		});
 	},
 );

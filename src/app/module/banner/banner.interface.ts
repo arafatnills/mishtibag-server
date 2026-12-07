@@ -1,11 +1,8 @@
-export interface ICreateBannerPayload {
-	title: string;
-	subtitle?: string;
-	imageUrl?: string;
-	link?: string;
-	buttonText?: string;
-	sortOrder?: number;
-	isActive?: boolean;
-}
+import type z from "zod";
+import type {
+	CreateBannerZodSchema,
+	UpdateBannerZodSchema,
+} from "./banner.validation";
 
-export interface IUpdateBannerPayload extends Partial<ICreateBannerPayload> {}
+export type ICreateBannerPayload = z.infer<typeof CreateBannerZodSchema>;
+export type IUpdateBannerPayload = z.infer<typeof UpdateBannerZodSchema>;

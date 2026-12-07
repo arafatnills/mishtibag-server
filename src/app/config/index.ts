@@ -2,7 +2,10 @@ import dotenv from "dotenv";
 import path from "path";
 import z from "zod";
 
-dotenv.config({ path: path.join(process.cwd(), ".env") });
+// Only load local .env outside Vercel/production so deployed bundles never read a local .env
+if (!process.env.VERCEL && process.env.NODE_ENV !== "production") {
+	dotenv.config({ path: path.join(process.cwd(), ".env") });
+}
 
 // Validate env at startup so a missing variable fails fast instead of at first use
 const EnvZodSchema = z.object({
@@ -27,8 +30,57 @@ const EnvZodSchema = z.object({
 	CLOUDINARY_API_KEY: z.string().default(""),
 	CLOUDINARY_API_SECRET: z.string().default(""),
 	CLOUDINARY_FOLDER: z.string().default("mishtibag"),
-	VERCEL_DEPLOY_HOOK_URL: z.string().default(""),
+	CLIENT_DEPLOY_HOOK_URL: z.string().default(""),
+	WHATSAPP_ACCESS_TOKEN: z.string().default(""),
+	WHATSAPP_PHONE_NUMBER_ID: z.string().default(""),
+	WHATSAPP_BUSINESS_ACCOUNT_ID: z.string().default(""),
+	WHATSAPP_ADMIN_NUMBERS: z.string().default(""),
+	WHATSAPP_TEMPLATE_NAME: z.string().default(""),
+	WHATSAPP_TEMPLATE_LANG: z.string().default("bn"),
+	WHATSAPP_API_VERSION: z.string().default("v25.0"),
+	META_PIXEL_ID: z.string().default(""),
+	META_CAPI_ACCESS_TOKEN: z.string().default(""),
+	META_TEST_EVENT_CODE: z.string().default(""),
+	META_API_VERSION: z.string().default("v25.0"),
 });
+
+/**
+ * Normalizes a phone number to international format without leading `+`.
+ * Supports BD formats (`01XXXXXXXXX`, `+8801XXXXXXXXX`, `8801XXXXXXXXX` -> `8801XXXXXXXXX`)
+ * and general international numbers (10-15 digits, no leading 0). Returns null if invalid.
+ */
+export function normalizeWhatsAppNumber(raw: string): string | null {
+	const trimmed = raw.trim().replace(/[\s()-]/g, "");
+	if (!trimmed) return null;
+
+	const withoutPlus = trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
+	if (!/^\d+$/.test(withoutPlus)) return null;
+
+	if (/^01[3-9]\d{8}$/.test(withoutPlus)) {
+		return `88${withoutPlus}`;
+	}
+	if (/^8801[3-9]\d{8}$/.test(withoutPlus)) {
+		return withoutPlus;
+	}
+	if (/^[1-9]\d{9,14}$/.test(withoutPlus) && !withoutPlus.startsWith("880")) {
+		return withoutPlus;
+	}
+	return null;
+}
+
+export function parseWhatsAppAdminNumbers(raw: string): string[] {
+	if (!raw) return [];
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const part of raw.split(",")) {
+		const normalized = normalizeWhatsAppNumber(part);
+		if (normalized && !seen.has(normalized)) {
+			seen.add(normalized);
+			result.push(normalized);
+		}
+	}
+	return result;
+}
 
 const parsedEnv = EnvZodSchema.safeParse(process.env);
 
@@ -47,9 +99,9 @@ export default {
 	port: env.PORT,
 	database_url: env.DATABASE_URL,
 	backend_url: env.BACKEND_URL,
-	// Comma separated list of allowed origins
+	// Comma separated list of allowed origins (trimmed, trailing slashes stripped)
 	frontend_url: env.FRONTEND_URL.split(",")
-		.map((origin) => origin.trim())
+		.map((origin) => origin.trim().replace(/\/+$/, ""))
 		.filter(Boolean),
 	bcrypt_salt_rounds: env.BCRYPT_SALT_ROUNDS,
 	jwt_access_secret: env.JWT_ACCESS_SECRET,
@@ -65,5 +117,22 @@ export default {
 	cloudinary_api_secret: env.CLOUDINARY_API_SECRET,
 	cloudinary_folder: env.CLOUDINARY_FOLDER,
 
-	vercel_deploy_hook_url: env.VERCEL_DEPLOY_HOOK_URL,
+	client_deploy_hook_url: env.CLIENT_DEPLOY_HOOK_URL,
+
+	whatsapp: {
+		accessToken: env.WHATSAPP_ACCESS_TOKEN.trim(),
+		phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID.trim(),
+		businessAccountId: env.WHATSAPP_BUSINESS_ACCOUNT_ID.trim(),
+		adminNumbers: parseWhatsAppAdminNumbers(env.WHATSAPP_ADMIN_NUMBERS),
+		templateName: env.WHATSAPP_TEMPLATE_NAME.trim(),
+		templateLang: env.WHATSAPP_TEMPLATE_LANG.trim() || "bn",
+		apiVersion: env.WHATSAPP_API_VERSION.trim() || "v25.0",
+	},
+
+	meta: {
+		pixelId: env.META_PIXEL_ID.trim(),
+		accessToken: env.META_CAPI_ACCESS_TOKEN.trim(),
+		testEventCode: env.META_TEST_EVENT_CODE.trim(),
+		apiVersion: env.META_API_VERSION.trim() || "v25.0",
+	},
 };

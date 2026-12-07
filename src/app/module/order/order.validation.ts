@@ -37,6 +37,15 @@ export const CreateOrderZodSchema = z.object({
 	paymentMethod: z.enum(PaymentMethod),
 	bkashSenderNumber: z.string().trim().optional(),
 	bkashTrxId: z.string().trim().optional(),
+	abandonedCartToken: z.string().trim().max(80).optional(),
+	metaTracking: z
+		.object({
+			fbp: z.string().trim().max(200).optional(),
+			fbc: z.string().trim().max(200).optional(),
+			eventSourceUrl: z.string().trim().max(500).optional(),
+			consentGiven: z.boolean().optional(),
+		})
+		.optional(),
 	items: z
 		.array(
 			z.object({
@@ -88,12 +97,18 @@ export const TrackOrderQueryZodSchema = z
 
 export const UpdateOrderStatusZodSchema = z.object({
 	orderStatus: z.enum(OrderStatus),
-	note: z.string().trim().optional(),
+	note: z.preprocess(
+		(val) => (val === "" || val === null ? undefined : val),
+		z.string().trim().optional(),
+	),
 });
 
 export const UpdateOrderPaymentStatusZodSchema = z.object({
 	paymentStatus: z.enum(PaymentStatus),
-	note: z.string().trim().optional(),
+	note: z.preprocess(
+		(val) => (val === "" || val === null ? undefined : val),
+		z.string().trim().optional(),
+	),
 });
 
 export const OrderValidation = {

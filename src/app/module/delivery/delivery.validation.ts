@@ -1,20 +1,28 @@
 import z from "zod";
+import {
+	coercedInt,
+	nullableInt,
+	nullableString,
+	nullableUuid,
+	optionalBoolean,
+	optionalInt,
+} from "../../utils/zodHelpers";
 
 export const CreateDeliveryZoneZodSchema = z.object({
 	name: z.string().trim().min(2, "Zone name is required"),
-	nameEn: z.string().trim().optional(),
-	charge: z.number().int().min(0, "Delivery charge cannot be negative"),
-	isDefault: z.boolean().optional(),
-	isActive: z.boolean().optional(),
-	sortOrder: z.number().int().optional(),
+	nameEn: nullableString(),
+	charge: coercedInt(z.number().min(0, "Delivery charge cannot be negative")),
+	isDefault: optionalBoolean(),
+	isActive: optionalBoolean(),
+	sortOrder: optionalInt(),
 });
 
 export const UpdateDeliveryZoneZodSchema =
 	CreateDeliveryZoneZodSchema.partial();
 
 export const UpdateDistrictDeliveryZodSchema = z.object({
-	deliveryZoneId: z.string().uuid().nullable().optional(),
-	deliveryChargeOverride: z.number().int().min(0).nullable().optional(),
+	deliveryZoneId: nullableUuid("Invalid deliveryZoneId"),
+	deliveryChargeOverride: nullableInt(z.number().min(0)),
 });
 
 export const DeliveryValidation = {

@@ -1,19 +1,8 @@
-export interface ICreateCategoryPayload {
-	nameBn: string;
-	nameEn: string;
-	slug?: string;
-	description?: string;
-	imageUrl?: string;
-	isActive?: boolean;
-	sortOrder?: number;
-}
+import type z from "zod";
+import type {
+	CreateCategoryZodSchema,
+	UpdateCategoryZodSchema,
+} from "./category.validation";
 
-export interface IUpdateCategoryPayload {
-	nameBn?: string;
-	nameEn?: string;
-	slug?: string;
-	description?: string;
-	imageUrl?: string;
-	isActive?: boolean;
-	sortOrder?: number;
-}
+export type ICreateCategoryPayload = z.infer<typeof CreateCategoryZodSchema>;
+export type IUpdateCategoryPayload = z.infer<typeof UpdateCategoryZodSchema>;

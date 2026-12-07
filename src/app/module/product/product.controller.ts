@@ -3,6 +3,7 @@ import httpStatus from "http-status";
 import { AppError } from "../../utils/AppError";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/sendResponse";
+import { toValidationError } from "../../utils/zodHelpers";
 import { ProductServices } from "./product.service";
 import { ProductValidation } from "./product.validation";
 
@@ -67,7 +68,7 @@ const createProduct = catchAsync(async (req: Request, res: Response) => {
 	const raw = parseMultipartOrJson(req);
 	const parsed = ProductValidation.CreateProductZodSchema.safeParse(raw);
 	if (!parsed.success) {
-		throw new AppError(httpStatus.BAD_REQUEST, parsed.error.issues[0].message);
+		throw toValidationError(parsed.error);
 	}
 
 	const files = (req.files as Express.Multer.File[]) || [];
@@ -84,7 +85,7 @@ const updateProduct = catchAsync(async (req: Request, res: Response) => {
 	const raw = parseMultipartOrJson(req);
 	const parsed = ProductValidation.UpdateProductZodSchema.safeParse(raw);
 	if (!parsed.success) {
-		throw new AppError(httpStatus.BAD_REQUEST, parsed.error.issues[0].message);
+		throw toValidationError(parsed.error);
 	}
 
 	const files = (req.files as Express.Multer.File[]) || [];

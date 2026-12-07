@@ -22,15 +22,68 @@ const getPublicCategories = async () => {
 	});
 };
 
-const getAllCategoriesAdmin = async () => {
-	return prisma.category.findMany({
-		include: {
-			_count: {
-				select: { products: true },
+import z from "zod";
+import type { Prisma } from "../../../generated/prisma/client";
+import { parseQuery } from "../../utils/queryValidation";
+
+const AdminCategoryQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(100).default(50),
+	search: z.string().trim().optional(),
+	status: z.enum(["active", "inactive"]).optional(),
+	sortBy: z.enum(["sortOrder", "nameBn", "createdAt"]).default("sortOrder"),
+	sortOrder: z.enum(["asc", "desc"]).default("asc"),
+});
+
+const getAllCategoriesAdmin = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(AdminCategoryQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const andConditions: Prisma.CategoryWhereInput[] = [];
+	if (query.search) {
+		andConditions.push({
+			OR: [
+				{ nameBn: { contains: query.search, mode: "insensitive" } },
+				{ nameEn: { contains: query.search, mode: "insensitive" } },
+				{ slug: { contains: query.search, mode: "insensitive" } },
+			],
+		});
+	}
+	if (query.status === "active") {
+		andConditions.push({ isActive: true });
+	} else if (query.status === "inactive") {
+		andConditions.push({ isActive: false });
+	}
+
+	const where: Prisma.CategoryWhereInput =
+		andConditions.length > 0 ? { AND: andConditions } : {};
+
+	const [data, total] = await Promise.all([
+		prisma.category.findMany({
+			where,
+			include: {
+				_count: {
+					select: { products: true },
+				},
 			},
+			orderBy: { [query.sortBy]: query.sortOrder },
+			skip,
+			take: limit,
+		}),
+		prisma.category.count({ where }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
 		},
-		orderBy: { sortOrder: "asc" },
-	});
+	};
 };
 
 const getCategoryBySlug = async (slug: string) => {

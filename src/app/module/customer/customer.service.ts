@@ -1,16 +1,36 @@
+import z from "zod";
 import type { IQuery } from "../../interfaces";
 import { prisma } from "../../lib/prisma";
-import { getPagination } from "../../utils/helpers";
+import { normalizePhoneSearch } from "../../utils/helpers";
+import { parseQuery } from "../../utils/queryValidation";
 
-const getCustomersAdmin = async (query: IQuery) => {
-	const { page, limit, skip } = getPagination(query);
+const AdminCustomersQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(100).default(20),
+	search: z.string().trim().optional(),
+	searchTerm: z.string().trim().optional(),
+	district: z.string().trim().optional(),
+	minOrders: z.coerce.number().int().min(1).optional(),
+	sortBy: z
+		.enum(["lastOrderAt", "totalSpent", "totalOrders"])
+		.default("lastOrderAt"),
+	sortOrder: z.enum(["asc", "desc"]).default("desc"),
+});
+
+const getCustomersAdmin = async (rawQuery: IQuery) => {
+	const query = parseQuery(AdminCustomersQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
 	const search = (query.search || query.searchTerm || "").trim().toLowerCase();
+	const normalizedPhone = search ? normalizePhoneSearch(search) : "";
 
 	const orders = await prisma.order.findMany({
 		select: {
 			phone: true,
 			customerName: true,
 			email: true,
+			districtId: true,
 			districtName: true,
 			thanaName: true,
 			grandTotal: true,
@@ -26,6 +46,7 @@ const getCustomersAdmin = async (query: IQuery) => {
 			phone: string;
 			customerName: string;
 			email: string | null;
+			districtId: number;
 			districtName: string;
 			thanaName: string;
 			totalOrders: number;
@@ -42,6 +63,7 @@ const getCustomersAdmin = async (query: IQuery) => {
 				phone: order.phone,
 				customerName: order.customerName,
 				email: order.email,
+				districtId: order.districtId,
 				districtName: order.districtName,
 				thanaName: order.thanaName,
 				totalOrders: 1,
@@ -64,10 +86,37 @@ const getCustomersAdmin = async (query: IQuery) => {
 		customers = customers.filter(
 			(c) =>
 				c.phone.includes(search) ||
+				(normalizedPhone && c.phone.includes(normalizedPhone)) ||
 				c.customerName.toLowerCase().includes(search) ||
 				c.districtName.toLowerCase().includes(search),
 		);
 	}
+
+	if (query.district) {
+		const distLower = query.district.toLowerCase();
+		const distIdNum = Number(query.district);
+		customers = customers.filter((c) =>
+			!Number.isNaN(distIdNum)
+				? c.districtId === distIdNum
+				: c.districtName.toLowerCase().includes(distLower),
+		);
+	}
+
+	if (query.minOrders !== undefined) {
+		const minOrd = query.minOrders;
+		customers = customers.filter((c) => c.totalOrders >= minOrd);
+	}
+
+	customers.sort((a, b) => {
+		const dir = query.sortOrder === "asc" ? 1 : -1;
+		if (query.sortBy === "totalSpent") {
+			return (a.totalSpent - b.totalSpent) * dir;
+		}
+		if (query.sortBy === "totalOrders") {
+			return (a.totalOrders - b.totalOrders) * dir;
+		}
+		return (a.lastOrderAt.getTime() - b.lastOrderAt.getTime()) * dir;
+	});
 
 	const total = customers.length;
 	const paginated = customers.slice(skip, skip + limit);

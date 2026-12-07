@@ -14,13 +14,14 @@ const validateCoupon = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
-const getAllCouponsAdmin = catchAsync(async (_req: Request, res: Response) => {
-	const result = await CouponServices.getAllCouponsAdmin();
+const getAllCouponsAdmin = catchAsync(async (req: Request, res: Response) => {
+	const result = await CouponServices.getAllCouponsAdmin(req.query);
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
 		success: true,
 		message: "Coupons retrieved successfully",
-		data: result,
+		data: result.data,
+		meta: result.meta,
 	});
 });
 

@@ -14,15 +14,65 @@ const getPublicZones = async () => {
 	});
 };
 
-const getAllZonesAdmin = async () => {
-	return prisma.deliveryZone.findMany({
-		include: {
-			_count: {
-				select: { districts: true },
+import z from "zod";
+import type { Prisma } from "../../../generated/prisma/client";
+import { parseQuery } from "../../utils/queryValidation";
+
+const AdminDeliveryZoneQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(100).default(50),
+	search: z.string().trim().optional(),
+	status: z.enum(["active", "inactive"]).optional(),
+});
+
+const getAllZonesAdmin = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(AdminDeliveryZoneQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const andConditions: Prisma.DeliveryZoneWhereInput[] = [];
+	if (query.search) {
+		andConditions.push({
+			OR: [
+				{ name: { contains: query.search, mode: "insensitive" } },
+				{ nameEn: { contains: query.search, mode: "insensitive" } },
+			],
+		});
+	}
+	if (query.status === "active") {
+		andConditions.push({ isActive: true });
+	} else if (query.status === "inactive") {
+		andConditions.push({ isActive: false });
+	}
+
+	const where: Prisma.DeliveryZoneWhereInput =
+		andConditions.length > 0 ? { AND: andConditions } : {};
+
+	const [data, total] = await Promise.all([
+		prisma.deliveryZone.findMany({
+			where,
+			include: {
+				_count: {
+					select: { districts: true },
+				},
 			},
+			orderBy: { sortOrder: "asc" },
+			skip,
+			take: limit,
+		}),
+		prisma.deliveryZone.count({ where }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
 		},
-		orderBy: { sortOrder: "asc" },
-	});
+	};
 };
 
 const calculateDeliveryCharge = async (districtId: number, subtotal = 0) => {

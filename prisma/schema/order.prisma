@@ -30,9 +30,11 @@ model Order {
   adminNote String?
   ipAddress String?
 
-  items         OrderItem[]
-  statusHistory OrderStatusHistory[]
-  payment       Payment?
+  items            OrderItem[]
+  statusHistory    OrderStatusHistory[]
+  payment          Payment?
+  notificationLogs NotificationLog[]
+  trackingLogs     TrackingLog[]
 
   deliveredAt DateTime?
   cancelledAt DateTime?
@@ -40,8 +42,13 @@ model Order {
   updatedAt   DateTime  @updatedAt
 
   @@index([phone])
+  @@index([customerName])
   @@index([orderStatus])
   @@index([paymentStatus])
+  @@index([paymentMethod])
+  @@index([districtId])
+  @@index([thanaId])
+  @@index([grandTotal])
   @@index([createdAt])
   @@map("orders")
 }

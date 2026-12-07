@@ -1,0 +1,17 @@
+model NotificationLog {
+  id                String             @id @default(uuid())
+  type              String             @default("NEW_ORDER")
+  channel           String             @default("WHATSAPP")
+  orderId           String?
+  order             Order?             @relation(fields: [orderId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  orderNumber       String?
+  status            NotificationStatus
+  errorCode         String?
+  errorMessage      String?
+  providerMessageId String?
+  createdAt         DateTime           @default(now())
+
+  @@index([orderId])
+  @@index([createdAt])
+  @@map("notification_logs")
+}

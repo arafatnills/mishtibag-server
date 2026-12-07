@@ -1,25 +1,74 @@
-import { format, startOfDay, subDays } from "date-fns";
+import { subDays } from "date-fns";
+import z from "zod";
 import { OrderStatus, PaymentStatus } from "../../../generated/prisma/enums";
 import { prisma } from "../../lib/prisma";
+import {
+	formatDhakaDateKey,
+	formatDhakaShortDate,
+	parseDhakaDateEnd,
+	parseDhakaDateStart,
+} from "../../utils/helpers";
+import { parseQuery } from "../../utils/queryValidation";
+import { AbandonedCartServices } from "../abandoned-cart/abandonedCart.service";
 
-const getDashboardAnalytics = async () => {
+const DashboardQueryZodSchema = z.object({
+	range: z.enum(["today", "7d", "30d", "custom"]).default("30d"),
+	from: z.string().trim().optional(),
+	to: z.string().trim().optional(),
+});
+
+const getDashboardAnalytics = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(DashboardQueryZodSchema, rawQuery);
 	const now = new Date();
-	const todayStart = startOfDay(now);
-	const weekStart = startOfDay(subDays(now, 6));
-	const monthStart = startOfDay(subDays(now, 29));
+	const todayKey = formatDhakaDateKey(now);
+	const todayStart = parseDhakaDateStart(todayKey) ?? now;
+	const weekStart =
+		parseDhakaDateStart(formatDhakaDateKey(subDays(now, 6))) ?? now;
+	const monthStart =
+		parseDhakaDateStart(formatDhakaDateKey(subDays(now, 29))) ?? now;
+
+	let chartStart =
+		parseDhakaDateStart(formatDhakaDateKey(subDays(now, 13))) ?? now;
+	let chartEnd = parseDhakaDateEnd(todayKey) ?? now;
+	let rangeDays = 14;
+
+	if (query.range === "today") {
+		chartStart = todayStart;
+		rangeDays = 1;
+	} else if (query.range === "7d") {
+		chartStart = weekStart;
+		rangeDays = 7;
+	} else if (query.range === "30d") {
+		chartStart = monthStart;
+		rangeDays = 30;
+	} else if (query.range === "custom" && (query.from || query.to)) {
+		const customStart = query.from ? parseDhakaDateStart(query.from) : null;
+		const customEnd = query.to ? parseDhakaDateEnd(query.to) : null;
+		if (customStart) chartStart = customStart;
+		if (customEnd) chartEnd = customEnd;
+		const diffDays = Math.max(
+			1,
+			Math.min(
+				90,
+				Math.ceil((chartEnd.getTime() - chartStart.getTime()) / 86400000),
+			),
+		);
+		rangeDays = diffDays;
+	}
 
 	const [
 		siteSetting,
 		todaySales,
 		weekSales,
 		monthSales,
+		rangeSales,
 		totalOrders,
 		statusGroups,
 		pendingBkashCount,
 		recentOrders,
 		topProducts,
 		unreadMessages,
-		ordersLast30Days,
+		ordersInRange,
 	] = await Promise.all([
 		prisma.siteSetting.findUnique({ where: { id: 1 } }),
 		prisma.order.aggregate({
@@ -41,6 +90,14 @@ const getDashboardAnalytics = async () => {
 		prisma.order.aggregate({
 			where: {
 				createdAt: { gte: monthStart },
+				orderStatus: { not: OrderStatus.CANCELLED },
+			},
+			_sum: { grandTotal: true },
+			_count: { id: true },
+		}),
+		prisma.order.aggregate({
+			where: {
+				createdAt: { gte: chartStart, lte: chartEnd },
 				orderStatus: { not: OrderStatus.CANCELLED },
 			},
 			_sum: { grandTotal: true },
@@ -84,7 +141,7 @@ const getDashboardAnalytics = async () => {
 		prisma.contactMessage.count({ where: { isRead: false } }),
 		prisma.order.findMany({
 			where: {
-				createdAt: { gte: monthStart },
+				createdAt: { gte: chartStart, lte: chartEnd },
 				orderStatus: { not: OrderStatus.CANCELLED },
 			},
 			select: {
@@ -112,23 +169,23 @@ const getDashboardAnalytics = async () => {
 		},
 	});
 
-	// Build 14-day revenue time series
+	// Build Asia/Dhaka daily revenue time series
 	const dailyMap = new Map<
 		string,
 		{ date: string; revenue: number; orders: number }
 	>();
-	for (let i = 13; i >= 0; i--) {
-		const d = subDays(now, i);
-		const key = format(d, "yyyy-MM-dd");
+	for (let i = rangeDays - 1; i >= 0; i--) {
+		const d = subDays(chartEnd, i);
+		const key = formatDhakaDateKey(d);
 		dailyMap.set(key, {
-			date: format(d, "dd MMM"),
+			date: formatDhakaShortDate(d),
 			revenue: 0,
 			orders: 0,
 		});
 	}
 
-	for (const o of ordersLast30Days) {
-		const key = format(o.createdAt, "yyyy-MM-dd");
+	for (const o of ordersInRange) {
+		const key = formatDhakaDateKey(o.createdAt);
 		const entry = dailyMap.get(key);
 		if (entry) {
 			entry.revenue += o.grandTotal;
@@ -156,6 +213,13 @@ const getDashboardAnalytics = async () => {
 				orders: monthSales._count.id,
 			},
 		},
+		rangeSummary: {
+			range: query.range,
+			from: formatDhakaDateKey(chartStart),
+			to: formatDhakaDateKey(chartEnd),
+			revenue: rangeSales._sum.grandTotal ?? 0,
+			orders: rangeSales._count.id,
+		},
 		totalOrders,
 		ordersByStatus,
 		pendingBkashCount,
@@ -164,6 +228,15 @@ const getDashboardAnalytics = async () => {
 		topProducts,
 		recentOrders,
 		revenueSeries: Array.from(dailyMap.values()),
+		abandonedSummary:
+			await AbandonedCartServices.getAbandonedCartSummary().catch(() => ({
+				abandoned7d: 0,
+				activeCount: 0,
+				contactedCount: 0,
+				recoveredCount: 0,
+				recoveredRevenue: 0,
+				idleMinutesThreshold: 30,
+			})),
 	};
 };
 

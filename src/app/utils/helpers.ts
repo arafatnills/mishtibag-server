@@ -15,6 +15,57 @@ export const normalizeBdPhone = (phone: string): string => {
 	return cleaned;
 };
 
+// Normalize partial or full BD phone search strings (e.g. "+880171" -> "0171", "88017" -> "017")
+export const normalizePhoneSearch = (raw: string): string => {
+	const cleaned = raw.replace(/[\s-]/g, "");
+	if (cleaned.startsWith("+880")) {
+		return `0${cleaned.slice(4)}`;
+	}
+	if (cleaned.startsWith("880")) {
+		return `0${cleaned.slice(3)}`;
+	}
+	return cleaned;
+};
+
+// Parse YYYY-MM-DD as start of day in Asia/Dhaka (UTC+06:00)
+export const parseDhakaDateStart = (dateStr: string): Date | null => {
+	const trimmed = dateStr.trim();
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+		const d = new Date(trimmed);
+		return Number.isNaN(d.getTime()) ? null : d;
+	}
+	return new Date(`${trimmed}T00:00:00.000+06:00`);
+};
+
+// Parse YYYY-MM-DD as end of day in Asia/Dhaka (UTC+06:00)
+export const parseDhakaDateEnd = (dateStr: string): Date | null => {
+	const trimmed = dateStr.trim();
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+		const d = new Date(trimmed);
+		return Number.isNaN(d.getTime()) ? null : d;
+	}
+	return new Date(`${trimmed}T23:59:59.999+06:00`);
+};
+
+// Format Date as YYYY-MM-DD in Asia/Dhaka
+export const formatDhakaDateKey = (date: Date): string => {
+	return new Intl.DateTimeFormat("en-CA", {
+		timeZone: "Asia/Dhaka",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).format(date);
+};
+
+// Format Date as "dd MMM" in Asia/Dhaka
+export const formatDhakaShortDate = (date: Date): string => {
+	return new Intl.DateTimeFormat("en-GB", {
+		timeZone: "Asia/Dhaka",
+		day: "2-digit",
+		month: "short",
+	}).format(date);
+};
+
 export const slugify = (text: string): string => {
 	return text
 		.toLowerCase()

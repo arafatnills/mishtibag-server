@@ -3,6 +3,7 @@ import httpStatus from "http-status";
 import { AppError } from "../../utils/AppError";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/sendResponse";
+import { toValidationError } from "../../utils/zodHelpers";
 import { BannerServices } from "./banner.service";
 import { BannerValidation } from "./banner.validation";
 
@@ -41,7 +42,7 @@ const createBanner = catchAsync(async (req: Request, res: Response) => {
 	const raw = parseMultipartOrJson(req);
 	const parsed = BannerValidation.CreateBannerZodSchema.safeParse(raw);
 	if (!parsed.success) {
-		throw new AppError(httpStatus.BAD_REQUEST, parsed.error.issues[0].message);
+		throw toValidationError(parsed.error);
 	}
 	const result = await BannerServices.createBanner(parsed.data, req.file);
 	sendResponse(res, {
@@ -56,7 +57,7 @@ const updateBanner = catchAsync(async (req: Request, res: Response) => {
 	const raw = parseMultipartOrJson(req);
 	const parsed = BannerValidation.UpdateBannerZodSchema.safeParse(raw);
 	if (!parsed.success) {
-		throw new AppError(httpStatus.BAD_REQUEST, parsed.error.issues[0].message);
+		throw toValidationError(parsed.error);
 	}
 	const result = await BannerServices.updateBanner(
 		req.params.id as string,

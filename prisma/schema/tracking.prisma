@@ -1,0 +1,17 @@
+model TrackingLog {
+  id           String         @id @default(uuid())
+  eventName    String
+  eventId      String
+  orderId      String?
+  order        Order?         @relation(fields: [orderId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  status       TrackingStatus
+  httpStatus   Int?
+  errorMessage String?
+  createdAt    DateTime       @default(now())
+
+  @@unique([eventName, eventId])
+  @@index([eventName])
+  @@index([orderId])
+  @@index([createdAt])
+  @@map("tracking_logs")
+}

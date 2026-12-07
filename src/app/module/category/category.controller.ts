@@ -3,6 +3,7 @@ import httpStatus from "http-status";
 import { AppError } from "../../utils/AppError";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/sendResponse";
+import { toValidationError } from "../../utils/zodHelpers";
 import { CategoryServices } from "./category.service";
 import { CategoryValidation } from "./category.validation";
 
@@ -28,13 +29,14 @@ const getPublicCategories = catchAsync(async (_req: Request, res: Response) => {
 });
 
 const getAllCategoriesAdmin = catchAsync(
-	async (_req: Request, res: Response) => {
-		const result = await CategoryServices.getAllCategoriesAdmin();
+	async (req: Request, res: Response) => {
+		const result = await CategoryServices.getAllCategoriesAdmin(req.query);
 		sendResponse(res, {
 			statusCode: httpStatus.OK,
 			success: true,
 			message: "Categories retrieved successfully",
-			data: result,
+			data: result.data,
+			meta: result.meta,
 		});
 	},
 );
@@ -55,7 +57,7 @@ const createCategory = catchAsync(async (req: Request, res: Response) => {
 	const raw = parseMultipartOrJson(req);
 	const parsed = CategoryValidation.CreateCategoryZodSchema.safeParse(raw);
 	if (!parsed.success) {
-		throw new AppError(httpStatus.BAD_REQUEST, parsed.error.issues[0].message);
+		throw toValidationError(parsed.error);
 	}
 
 	const result = await CategoryServices.createCategory(parsed.data, req.file);
@@ -71,7 +73,7 @@ const updateCategory = catchAsync(async (req: Request, res: Response) => {
 	const raw = parseMultipartOrJson(req);
 	const parsed = CategoryValidation.UpdateCategoryZodSchema.safeParse(raw);
 	if (!parsed.success) {
-		throw new AppError(httpStatus.BAD_REQUEST, parsed.error.issues[0].message);
+		throw toValidationError(parsed.error);
 	}
 
 	const result = await CategoryServices.updateCategory(

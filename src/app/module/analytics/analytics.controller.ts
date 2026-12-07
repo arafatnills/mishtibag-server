@@ -5,8 +5,8 @@ import { sendResponse } from "../../utils/sendResponse";
 import { AnalyticsServices } from "./analytics.service";
 
 const getDashboardAnalytics = catchAsync(
-	async (_req: Request, res: Response) => {
-		const result = await AnalyticsServices.getDashboardAnalytics();
+	async (req: Request, res: Response) => {
+		const result = await AnalyticsServices.getDashboardAnalytics(req.query);
 		sendResponse(res, {
 			statusCode: httpStatus.OK,
 			success: true,

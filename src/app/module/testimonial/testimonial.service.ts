@@ -13,10 +13,63 @@ const getPublicTestimonials = async () => {
 	});
 };
 
-const getAllTestimonialsAdmin = async () => {
-	return prisma.testimonial.findMany({
-		orderBy: { sortOrder: "asc" },
-	});
+import z from "zod";
+import type { Prisma } from "../../../generated/prisma/client";
+import { parseQuery } from "../../utils/queryValidation";
+
+const AdminTestimonialQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(100).default(50),
+	search: z.string().trim().optional(),
+	status: z.enum(["active", "inactive"]).optional(),
+	sortOrder: z.enum(["asc", "desc"]).default("asc"),
+});
+
+const getAllTestimonialsAdmin = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(AdminTestimonialQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const andConditions: Prisma.TestimonialWhereInput[] = [];
+	if (query.search) {
+		andConditions.push({
+			OR: [
+				{ name: { contains: query.search, mode: "insensitive" } },
+				{ nameEn: { contains: query.search, mode: "insensitive" } },
+				{ location: { contains: query.search, mode: "insensitive" } },
+				{ content: { contains: query.search, mode: "insensitive" } },
+			],
+		});
+	}
+	if (query.status === "active") {
+		andConditions.push({ isActive: true });
+	} else if (query.status === "inactive") {
+		andConditions.push({ isActive: false });
+	}
+
+	const where: Prisma.TestimonialWhereInput =
+		andConditions.length > 0 ? { AND: andConditions } : {};
+
+	const [data, total] = await Promise.all([
+		prisma.testimonial.findMany({
+			where,
+			orderBy: { sortOrder: query.sortOrder },
+			skip,
+			take: limit,
+		}),
+		prisma.testimonial.count({ where }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
+		},
+	};
 };
 
 const createTestimonial = async (payload: ICreateTestimonialPayload) => {

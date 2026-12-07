@@ -192,8 +192,40 @@ const getPublicProducts = async (query: IProductQuery) => {
 	};
 };
 
-const getAllProductsAdmin = async (query: IProductQuery) => {
-	const { page, limit, skip } = getPagination(query);
+import z from "zod";
+import { parseQuery } from "../../utils/queryValidation";
+
+const AdminProductsQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(100).default(15),
+	search: z.string().trim().optional(),
+	searchTerm: z.string().trim().optional(),
+	category: z.string().trim().optional(),
+	status: z.enum(["active", "inactive"]).optional(),
+	isActive: z.enum(["true", "false"]).optional(),
+	featured: z.enum(["true", "false"]).optional(),
+	stock: z.enum(["in", "low", "out"]).optional(),
+	minPrice: z.coerce.number().int().min(0).optional(),
+	maxPrice: z.coerce.number().int().min(0).optional(),
+	hasOffer: z.enum(["true", "false"]).optional(),
+	sortBy: z
+		.enum([
+			"sortOrder",
+			"createdAt",
+			"effectivePrice",
+			"stock",
+			"soldCount",
+			"nameBn",
+		])
+		.default("sortOrder"),
+	sortOrder: z.enum(["asc", "desc"]).default("asc"),
+});
+
+const getAllProductsAdmin = async (rawQuery: IProductQuery) => {
+	const query = parseQuery(AdminProductsQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
 	const search = (query.search || query.searchTerm || "").trim();
 
 	const andConditions: Prisma.ProductWhereInput[] = [];
@@ -217,14 +249,46 @@ const getAllProductsAdmin = async (query: IProductQuery) => {
 		});
 	}
 
-	if (query.isActive === "true") {
+	if (query.status === "active" || query.isActive === "true") {
 		andConditions.push({ isActive: true });
-	} else if (query.isActive === "false") {
+	} else if (query.status === "inactive" || query.isActive === "false") {
 		andConditions.push({ isActive: false });
+	}
+
+	if (query.featured === "true") {
+		andConditions.push({ isFeatured: true });
+	} else if (query.featured === "false") {
+		andConditions.push({ isFeatured: false });
+	}
+
+	if (query.stock === "out") {
+		andConditions.push({ stock: { lte: 0 } });
+	} else if (query.stock === "low") {
+		andConditions.push({ stock: { gt: 0, lte: 10 } });
+	} else if (query.stock === "in") {
+		andConditions.push({ stock: { gt: 10 } });
+	}
+
+	if (query.minPrice !== undefined || query.maxPrice !== undefined) {
+		const effectivePrice: Prisma.IntFilter = {};
+		if (query.minPrice !== undefined) effectivePrice.gte = query.minPrice;
+		if (query.maxPrice !== undefined) effectivePrice.lte = query.maxPrice;
+		andConditions.push({ effectivePrice });
+	}
+
+	if (query.hasOffer === "true") {
+		andConditions.push({ offers: { some: { isActive: true } } });
+	} else if (query.hasOffer === "false") {
+		andConditions.push({ offers: { none: { isActive: true } } });
 	}
 
 	const where: Prisma.ProductWhereInput =
 		andConditions.length > 0 ? { AND: andConditions } : {};
+
+	const orderBy: Prisma.ProductOrderByWithRelationInput[] =
+		query.sortBy === "sortOrder"
+			? [{ sortOrder: query.sortOrder }, { createdAt: "desc" }]
+			: [{ [query.sortBy]: query.sortOrder }];
 
 	const [data, total] = await Promise.all([
 		prisma.product.findMany({
@@ -233,7 +297,7 @@ const getAllProductsAdmin = async (query: IProductQuery) => {
 				...productInclude,
 				variants: { orderBy: { sortOrder: "asc" } },
 			},
-			orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+			orderBy,
 			skip,
 			take: limit,
 		}),

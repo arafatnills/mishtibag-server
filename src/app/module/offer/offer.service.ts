@@ -47,11 +47,68 @@ const getPublicActiveOffers = async () => {
 	});
 };
 
-const getAllOffersAdmin = async () => {
-	return prisma.offer.findMany({
-		include: offerInclude,
-		orderBy: { createdAt: "desc" },
-	});
+import z from "zod";
+import type { Prisma } from "../../../generated/prisma/client";
+import { parseQuery } from "../../utils/queryValidation";
+
+const AdminOfferQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(100).default(50),
+	search: z.string().trim().optional(),
+	status: z.enum(["active", "inactive"]).optional(),
+	sortOrder: z.enum(["asc", "desc"]).default("desc"),
+});
+
+const getAllOffersAdmin = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(AdminOfferQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const andConditions: Prisma.OfferWhereInput[] = [];
+	if (query.search) {
+		andConditions.push({
+			OR: [
+				{ title: { contains: query.search, mode: "insensitive" } },
+				{ titleEn: { contains: query.search, mode: "insensitive" } },
+				{
+					product: { nameBn: { contains: query.search, mode: "insensitive" } },
+				},
+				{
+					product: { nameEn: { contains: query.search, mode: "insensitive" } },
+				},
+			],
+		});
+	}
+	if (query.status === "active") {
+		andConditions.push({ isActive: true });
+	} else if (query.status === "inactive") {
+		andConditions.push({ isActive: false });
+	}
+
+	const where: Prisma.OfferWhereInput =
+		andConditions.length > 0 ? { AND: andConditions } : {};
+
+	const [data, total] = await Promise.all([
+		prisma.offer.findMany({
+			where,
+			include: offerInclude,
+			orderBy: { createdAt: query.sortOrder },
+			skip,
+			take: limit,
+		}),
+		prisma.offer.count({ where }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
+		},
+	};
 };
 
 const createOffer = async (payload: ICreateOfferPayload) => {

@@ -1,5 +1,6 @@
 import z from "zod";
 import { BD_PHONE_REGEX, normalizeBdPhone } from "../../utils/helpers";
+import { nullableString } from "../../utils/zodHelpers";
 
 export const LoginZodSchema = z.object({
 	email: z.email("Valid email is required").trim().toLowerCase(),
@@ -17,18 +18,21 @@ export const ChangePasswordZodSchema = z.object({
 });
 
 export const UpdateProfileZodSchema = z.object({
-	name: z
-		.string()
-		.trim()
-		.min(2, "Name must be at least 2 characters")
-		.optional(),
-	phone: z
-		.string()
-		.transform(normalizeBdPhone)
-		.refine((val) => BD_PHONE_REGEX.test(val), {
-			message: "Invalid Bangladeshi phone number (01XXXXXXXXX)",
+	name: z.preprocess(
+		(val) => (val === null || val === "" ? undefined : val),
+		z.string().trim().min(2, "Name must be at least 2 characters").optional(),
+	),
+	phone: nullableString()
+		.transform((val) => {
+			if (val === undefined || val === null) return val;
+			return normalizeBdPhone(val);
 		})
-		.optional(),
+		.refine(
+			(val) => val === undefined || val === null || BD_PHONE_REGEX.test(val),
+			{
+				message: "Invalid Bangladeshi phone number (01XXXXXXXXX)",
+			},
+		),
 });
 
 export const AuthValidation = {

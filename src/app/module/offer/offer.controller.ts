@@ -16,13 +16,14 @@ const getPublicActiveOffers = catchAsync(
 	},
 );
 
-const getAllOffersAdmin = catchAsync(async (_req: Request, res: Response) => {
-	const result = await OfferServices.getAllOffersAdmin();
+const getAllOffersAdmin = catchAsync(async (req: Request, res: Response) => {
+	const result = await OfferServices.getAllOffersAdmin(req.query);
 	sendResponse(res, {
 		statusCode: httpStatus.OK,
 		success: true,
 		message: "Offers retrieved successfully",
-		data: result,
+		data: result.data,
+		meta: result.meta,
 	});
 });
 

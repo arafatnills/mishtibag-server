@@ -3,12 +3,20 @@ import httpStatus from "http-status";
 import { AppError } from "../../utils/AppError";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/sendResponse";
+import { extractClientIp } from "../tracking/meta.service";
 import { OrderServices } from "./order.service";
 import { OrderValidation } from "./order.validation";
 
 const createOrder = catchAsync(async (req: Request, res: Response) => {
-	const ip = req.ip || req.socket.remoteAddress;
-	const result = await OrderServices.createOrder(req.body, ip);
+	const ip = extractClientIp(
+		req.headers as Record<string, string | string[] | undefined>,
+		req.ip || req.socket.remoteAddress,
+	);
+	const result = await OrderServices.createOrder(req.body, ip, {
+		clientIpAddress: ip,
+		clientUserAgent: req.get("user-agent") || undefined,
+		refererUrl: req.get("referer") || undefined,
+	});
 	sendResponse(res, {
 		statusCode: httpStatus.CREATED,
 		success: true,

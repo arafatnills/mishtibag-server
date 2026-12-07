@@ -42,3 +42,22 @@ enum OrderStatus {
   CANCELLED
   RETURNED
 }
+
+enum NotificationStatus {
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum TrackingStatus {
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum AbandonedCartStatus {
+  ACTIVE
+  CONTACTED
+  RECOVERED
+  EXPIRED
+}

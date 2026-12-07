@@ -21,14 +21,14 @@ const updateSiteSetting = async (payload: IUpdateSiteSettingPayload) => {
 };
 
 const triggerRebuild = async () => {
-	if (!config.vercel_deploy_hook_url) {
+	if (!config.client_deploy_hook_url) {
 		throw new AppError(
 			httpStatus.BAD_REQUEST,
-			"VERCEL_DEPLOY_HOOK_URL is not configured in environment variables",
+			"CLIENT_DEPLOY_HOOK_URL is not configured in environment variables",
 		);
 	}
 
-	const response = await fetch(config.vercel_deploy_hook_url, {
+	const response = await fetch(config.client_deploy_hook_url, {
 		method: "POST",
 	});
 

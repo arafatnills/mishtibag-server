@@ -44,3 +44,62 @@ export const contactRateLimit = rateLimit({
 	standardHeaders: true,
 	legacyHeaders: false,
 });
+
+export const whatsappTestRateLimit = rateLimit({
+	windowMs: 60 * 1000,
+	max: 5,
+	message: {
+		success: false,
+		message:
+			"Too many WhatsApp test alerts. Please wait a minute before trying again.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
+export const metaTrackRateLimit = rateLimit({
+	windowMs: 60 * 1000,
+	max: 60,
+	message: {
+		success: false,
+		message: "Too many tracking requests. Please slow down.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
+export const metaTestRateLimit = rateLimit({
+	windowMs: 60 * 1000,
+	max: 5,
+	message: {
+		success: false,
+		message:
+			"Too many Meta test events. Please wait a minute before trying again.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
+export const abandonedCartIpRateLimit = rateLimit({
+	windowMs: 10 * 60 * 1000,
+	max: 20,
+	message: {
+		success: false,
+		message: "Too many abandoned-cart updates. Please try again later.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
+export const abandonedCartTokenRateLimit = rateLimit({
+	windowMs: 10 * 60 * 1000,
+	max: 20,
+	keyGenerator: (req) => String(req.body?.clientToken || "no-token"),
+	validate: { keyGeneratorIpFallback: false },
+	message: {
+		success: false,
+		message: "Too many abandoned-cart updates for this session.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});

@@ -2,25 +2,36 @@
 model SiteSetting {
   id                    Int     @id @default(1)
   shopName              String  @default("Mishtibag")
+  shopNameEn            String?
   tagline               String  @default("Pure Goodness, Naturally Yours")
+  taglineEn             String?
   logoUrl               String  @default("/logo.png")
   phone                 String  @default("")
   whatsapp              String  @default("")
   email                 String  @default("")
   address               String  @default("")
+  addressEn             String?
   facebookUrl           String  @default("")
   youtubeUrl            String  @default("")
   bkashNumber           String  @default("")
   bkashAccountType      String  @default("Personal") // Personal | Merchant | Agent
   bkashInstructions     String  @default("")
+  bkashInstructionsEn   String?
   codNote               String  @default("")
+  codNoteEn             String?
   announcementText      String  @default("")
+  announcementTextEn    String?
   announcementActive    Boolean @default(true)
   footerText            String  @default("")
+  footerTextEn          String?
   freeDeliveryThreshold Int     @default(0) // 0 = disabled
   lowStockThreshold     Int     @default(10)
   metaTitle             String  @default("")
   metaDescription       String  @default("")
+
+  whatsappAlertsEnabled Boolean @default(true)
+  whatsappExtraNumbers  String  @default("")
+  metaTrackingEnabled   Boolean @default(true)
 
   updatedAt DateTime @updatedAt
 
@@ -30,33 +41,41 @@ model SiteSetting {
 model Banner {
   id            String  @id @default(uuid())
   title         String
+  titleEn       String?
   subtitle      String?
+  subtitleEn    String?
   imageUrl      String
   imagePublicId String?
   link          String?
   buttonText    String?
+  buttonTextEn  String?
   sortOrder     Int     @default(0)
   isActive      Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([isActive])
   @@map("banners")
 }
 
 model Testimonial {
-  id        String  @id @default(uuid())
-  name      String
-  location  String?
-  content   String
-  rating    Int     @default(5)
-  imageUrl  String?
-  isActive  Boolean @default(true)
-  sortOrder Int     @default(0)
+  id         String  @id @default(uuid())
+  name       String
+  nameEn     String?
+  location   String?
+  locationEn String?
+  content    String
+  contentEn  String?
+  rating     Int     @default(5)
+  imageUrl   String?
+  isActive   Boolean @default(true)
+  sortOrder  Int     @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([isActive])
   @@map("testimonials")
 }
 
@@ -70,5 +89,7 @@ model ContactMessage {
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
 
+  @@index([isRead])
+  @@index([createdAt])
   @@map("contact_messages")
 }

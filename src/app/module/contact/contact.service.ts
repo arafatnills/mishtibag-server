@@ -1,9 +1,20 @@
 import httpStatus from "http-status";
+import z from "zod";
+import type { Prisma } from "../../../generated/prisma/client";
 import type { IQuery } from "../../interfaces";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/AppError";
-import { getPagination } from "../../utils/helpers";
+import { normalizePhoneSearch } from "../../utils/helpers";
+import { parseQuery } from "../../utils/queryValidation";
 import type { ICreateContactPayload } from "./contact.interface";
+
+const AdminContactQueryZodSchema = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	limit: z.coerce.number().int().min(1).max(100).default(20),
+	search: z.string().trim().optional(),
+	isRead: z.enum(["true", "false"]).optional(),
+	sortOrder: z.enum(["asc", "desc"]).default("desc"),
+});
 
 const createMessage = async (payload: ICreateContactPayload) => {
 	return prisma.contactMessage.create({
@@ -14,16 +25,45 @@ const createMessage = async (payload: ICreateContactPayload) => {
 	});
 };
 
-const getAllMessagesAdmin = async (query: IQuery) => {
-	const { page, limit, skip } = getPagination(query);
+const getAllMessagesAdmin = async (rawQuery: IQuery) => {
+	const query = parseQuery(AdminContactQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const andConditions: Prisma.ContactMessageWhereInput[] = [];
+	if (query.search) {
+		const normalizedPhone = normalizePhoneSearch(query.search);
+		const orList: Prisma.ContactMessageWhereInput[] = [
+			{ name: { contains: query.search, mode: "insensitive" } },
+			{ phone: { contains: query.search, mode: "insensitive" } },
+			{ subject: { contains: query.search, mode: "insensitive" } },
+			{ message: { contains: query.search, mode: "insensitive" } },
+		];
+		if (normalizedPhone && normalizedPhone !== query.search) {
+			orList.push({
+				phone: { contains: normalizedPhone, mode: "insensitive" },
+			});
+		}
+		andConditions.push({ OR: orList });
+	}
+	if (query.isRead === "true") {
+		andConditions.push({ isRead: true });
+	} else if (query.isRead === "false") {
+		andConditions.push({ isRead: false });
+	}
+
+	const where: Prisma.ContactMessageWhereInput =
+		andConditions.length > 0 ? { AND: andConditions } : {};
 
 	const [data, total, unreadCount] = await Promise.all([
 		prisma.contactMessage.findMany({
-			orderBy: { createdAt: "desc" },
+			where,
+			orderBy: { createdAt: query.sortOrder },
 			skip,
 			take: limit,
 		}),
-		prisma.contactMessage.count(),
+		prisma.contactMessage.count({ where }),
 		prisma.contactMessage.count({ where: { isRead: false } }),
 	]);
 
