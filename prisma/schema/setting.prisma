@@ -31,6 +31,8 @@ model SiteSetting {
 
   whatsappAlertsEnabled Boolean @default(true)
   whatsappExtraNumbers  String  @default("")
+  telegramAlertsEnabled Boolean @default(true)
+  telegramExtraChatIds  String  @default("")
   metaTrackingEnabled   Boolean @default(true)
   bannerAutoplayEnabled Boolean @default(true)
   bannerAutoplaySeconds Int     @default(3)

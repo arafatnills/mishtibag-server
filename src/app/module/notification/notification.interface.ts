@@ -59,3 +59,37 @@ export interface IWhatsAppAlertResult {
 	messageId?: string;
 	results: IWhatsAppSingleResult[];
 }
+
+export type INotificationOrderItemInput = IWhatsAppOrderItemInput;
+export type INotificationOrderInput = IWhatsAppOrderInput;
+
+export interface ITelegramRuntimeConfig {
+	botToken: string;
+	chatIds: string[];
+	apiBase: string;
+	clientUrl?: string;
+}
+
+export interface ITelegramSendOptions {
+	fetchFn?: typeof fetch;
+	timeoutMs?: number;
+	configOverride?: Partial<ITelegramRuntimeConfig>;
+	isTest?: boolean;
+}
+
+export interface ITelegramSingleResult {
+	chatId: string;
+	success: boolean;
+	httpStatus?: number;
+	errorCode?: string;
+	errorMessage?: string;
+	messageId?: string;
+}
+
+export interface ITelegramAlertResult {
+	success: boolean;
+	errorCode?: string;
+	errorMessage?: string;
+	messageId?: string;
+	results: ITelegramSingleResult[];
+}

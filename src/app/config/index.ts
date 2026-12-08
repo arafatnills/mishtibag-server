@@ -42,6 +42,25 @@ const EnvZodSchema = z.object({
 	META_CAPI_ACCESS_TOKEN: z.string().default(""),
 	META_TEST_EVENT_CODE: z.string().default(""),
 	META_API_VERSION: z.string().default("v25.0"),
+
+	TELEGRAM_BOT_TOKEN: z.string().default(""),
+	TELEGRAM_CHAT_IDS: z.string().default(""),
+	TELEGRAM_API_BASE: z
+		.string()
+		.default("https://api.telegram.org")
+		.refine(
+			(val) => {
+				const trimmed = val.trim();
+				if (!trimmed) return true;
+				try {
+					const parsed = new URL(trimmed);
+					return parsed.protocol === "http:" || parsed.protocol === "https:";
+				} catch {
+					return false;
+				}
+			},
+			{ message: "TELEGRAM_API_BASE must be a valid http/https URL" },
+		),
 });
 
 /**
@@ -82,6 +101,32 @@ export function parseWhatsAppAdminNumbers(raw: string): string[] {
 	return result;
 }
 
+const TELEGRAM_CHAT_ID_REGEX = /^-?[1-9]\d{3,19}$/;
+
+/**
+ * Validates and normalizes a Telegram chat ID (positive user ID or negative group/channel ID).
+ * Rejects malformed strings, leading zeroes, and non-numeric values. Returns null if invalid.
+ */
+export function normalizeTelegramChatId(raw: string): string | null {
+	const trimmed = raw.trim();
+	if (!trimmed) return null;
+	return TELEGRAM_CHAT_ID_REGEX.test(trimmed) ? trimmed : null;
+}
+
+export function parseTelegramChatIds(raw: string): string[] {
+	if (!raw) return [];
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const part of raw.split(",")) {
+		const normalized = normalizeTelegramChatId(part);
+		if (normalized && !seen.has(normalized)) {
+			seen.add(normalized);
+			result.push(normalized);
+		}
+	}
+	return result;
+}
+
 const parsedEnv = EnvZodSchema.safeParse(process.env);
 
 if (!parsedEnv.success) {
@@ -94,15 +139,23 @@ if (!parsedEnv.success) {
 
 const env = parsedEnv.data;
 
+const frontendOrigins = env.FRONTEND_URL.split(",")
+	.map((origin) => origin.trim().replace(/\/+$/, ""))
+	.filter(Boolean);
+
+const primaryClientUrl =
+	frontendOrigins.find((origin) => origin.startsWith("https://")) ??
+	frontendOrigins[0] ??
+	"https://mishtibag-client.vercel.app";
+
 export default {
 	node_env: env.NODE_ENV,
 	port: env.PORT,
 	database_url: env.DATABASE_URL,
 	backend_url: env.BACKEND_URL,
 	// Comma separated list of allowed origins (trimmed, trailing slashes stripped)
-	frontend_url: env.FRONTEND_URL.split(",")
-		.map((origin) => origin.trim().replace(/\/+$/, ""))
-		.filter(Boolean),
+	frontend_url: frontendOrigins,
+	primary_client_url: primaryClientUrl,
 	bcrypt_salt_rounds: env.BCRYPT_SALT_ROUNDS,
 	jwt_access_secret: env.JWT_ACCESS_SECRET,
 	jwt_refresh_secret: env.JWT_REFRESH_SECRET,
@@ -134,5 +187,13 @@ export default {
 		accessToken: env.META_CAPI_ACCESS_TOKEN.trim(),
 		testEventCode: env.META_TEST_EVENT_CODE.trim(),
 		apiVersion: env.META_API_VERSION.trim() || "v25.0",
+	},
+
+	telegram: {
+		botToken: env.TELEGRAM_BOT_TOKEN.trim(),
+		chatIds: parseTelegramChatIds(env.TELEGRAM_CHAT_IDS),
+		apiBase: (
+			env.TELEGRAM_API_BASE.trim() || "https://api.telegram.org"
+		).replace(/\/+$/, ""),
 	},
 };

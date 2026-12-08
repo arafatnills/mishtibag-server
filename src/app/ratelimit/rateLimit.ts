@@ -57,6 +57,18 @@ export const whatsappTestRateLimit = rateLimit({
 	legacyHeaders: false,
 });
 
+export const telegramTestRateLimit = rateLimit({
+	windowMs: 60 * 1000,
+	max: 5,
+	message: {
+		success: false,
+		message:
+			"Too many Telegram test alerts. Please wait a minute before trying again.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
 export const metaTrackRateLimit = rateLimit({
 	windowMs: 60 * 1000,
 	max: 60,

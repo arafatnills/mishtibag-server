@@ -51,9 +51,60 @@ const getWhatsAppLogs = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
+const getTelegramStatus = catchAsync(async (_req: Request, res: Response) => {
+	res.setHeader("Cache-Control", "no-store");
+	const result = await NotificationServices.getTelegramStatus();
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Telegram notification status retrieved successfully",
+		data: result,
+	});
+});
+
+const updateTelegramSettings = catchAsync(
+	async (req: Request, res: Response) => {
+		const result = await NotificationServices.updateTelegramSettings(req.body);
+		sendResponse(res, {
+			statusCode: httpStatus.OK,
+			success: true,
+			message: "Telegram notification settings updated successfully",
+			data: result,
+		});
+	},
+);
+
+const sendTelegramTest = catchAsync(async (_req: Request, res: Response) => {
+	const result = await NotificationServices.sendTelegramTestAlert();
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: result.success
+			? "Telegram test alert sent successfully"
+			: result.errorMessage || "Telegram test alert failed",
+		data: result,
+	});
+});
+
+const getTelegramLogs = catchAsync(async (req: Request, res: Response) => {
+	res.setHeader("Cache-Control", "no-store");
+	const result = await NotificationServices.getTelegramLogs(req.query);
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Telegram notification logs retrieved successfully",
+		data: result.data,
+		meta: result.meta,
+	});
+});
+
 export const NotificationController = {
 	getWhatsAppStatus,
 	getWhatsAppLogs,
 	updateWhatsAppSettings,
 	sendWhatsAppTest,
+	getTelegramStatus,
+	getTelegramLogs,
+	updateTelegramSettings,
+	sendTelegramTest,
 };

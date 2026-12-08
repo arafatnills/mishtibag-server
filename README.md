@@ -77,6 +77,7 @@ npm run db:normalize-phones # Normalize existing order phone numbers
 - `/locations`, `/delivery` — 64 districts, 495 thanas, delivery charge calculation
 - `/settings`, `/banners`, `/testimonials`, `/contacts`, `/customers`, `/analytics` — Storefront CMS & admin analytics
 - `/admin/notifications/whatsapp/{status,settings,test}` — WhatsApp alert status, toggle/extra numbers, test alert (rate-limited)
+- `/admin/notifications/telegram/{status,logs,settings,test}` — Telegram alert status, paginated logs, toggle/extra chat IDs, test alert (rate-limited)
 - `/track/event` — Public rate-limited Meta CAPI event mirroring (`ViewContent`, `AddToCart`, `InitiateCheckout`, `AddPaymentInfo`, `Search`)
 - `/admin/tracking/meta/{status,settings,test}` — Admin Meta Pixel & CAPI status, toggle, and test event
 - `/abandoned-carts` & `/admin/abandoned-carts` — Abandoned checkout cart capture, recovery, and admin follow-up
@@ -94,6 +95,17 @@ See [docs/WHATSAPP_ALERTS.md](./docs/WHATSAPP_ALERTS.md) for:
 - The exact 6 template parameters & ready-to-paste Bangla Utility template
 - Meta WhatsApp Manager setup, permanent System User token, and production phone setup
 - Troubleshooting common Meta API errors
+
+---
+
+## Telegram New-Order Alerts
+
+Mishtibag sends instant Bangla new-order alerts to configured Telegram admin chat IDs concurrently alongside WhatsApp, using native `fetch` with a 6-second timeout, HTML escaping, token scrubbing, and `NotificationLog` tracking (`channel: "TELEGRAM"`).
+
+See [docs/TELEGRAM_ALERTS.md](./docs/TELEGRAM_ALERTS.md) for:
+- BotFather setup (`@mishtibag_alert_bot`) and chat ID discovery (`/start` + `getUpdates`)
+- Environment variables (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_IDS`, `TELEGRAM_API_BASE`)
+- Failure codes & security guarantees
 
 ---
 

@@ -13,5 +13,7 @@ model NotificationLog {
 
   @@index([orderId])
   @@index([createdAt])
+  @@index([channel, createdAt])
+  @@index([orderId, type, channel, status])
   @@map("notification_logs")
 }
