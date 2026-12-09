@@ -137,6 +137,14 @@ See [docs/HERO_BANNERS_AND_PAGINATION.md](./docs/HERO_BANNERS_AND_PAGINATION.md)
 
 ---
 
+## Seasonal / Pre-Order Availability & Navbar Dropdowns
+
+See [docs/PREORDER_AND_NAVBAR.md](./docs/PREORDER_AND_NAVBAR.md) for:
+- Seasonal/pre-order availability statuses, automatic `seasonEndsAt` expiration, mixed-cart enforcement, and atomic limit tracking
+- Optimized desktop dropdowns and mobile accordion navigation sheet behavior
+
+---
+
 ## Frontend Setup (`mishtibag-Client`)
 
 ### 1. Environment Variables

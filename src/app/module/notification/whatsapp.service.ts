@@ -1,4 +1,5 @@
 import config from "../../config";
+import { formatDeliveryWindowBn } from "../product/product.availability";
 import type {
 	IWhatsAppAlertResult,
 	IWhatsAppOrderInput,
@@ -96,6 +97,19 @@ export function buildTextMessageBody(
 	const lines = [
 		header,
 		`অর্ডার: ${order.orderNumber}`,
+		...(order.isPreOrder
+			? [
+					"ধরন: প্রি-অর্ডার",
+					...(formatDeliveryWindowBn(
+						order.expectedDeliveryFrom,
+						order.expectedDeliveryTo,
+					)
+						? [
+								`আনুমানিক ডেলিভারি: ${formatDeliveryWindowBn(order.expectedDeliveryFrom, order.expectedDeliveryTo)}`,
+							]
+						: []),
+				]
+			: []),
 		`গ্রাহক: ${order.customerName} | ফোন: ${order.phone}`,
 		`এলাকা: ${order.thanaName}, ${order.districtName}`,
 		"",

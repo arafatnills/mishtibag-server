@@ -38,6 +38,7 @@ export interface IOrderQuery extends IQuery {
 	paymentStatus?: PaymentStatus;
 	paymentMethod?: PaymentMethod;
 	districtId?: string;
+	isPreOrder?: string;
 	startDate?: string;
 	endDate?: string;
 	search?: string;

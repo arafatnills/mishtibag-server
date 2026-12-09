@@ -1,4 +1,5 @@
 import config from "../../config";
+import { formatDeliveryWindowBn } from "../product/product.availability";
 import type {
 	INotificationOrderInput,
 	ITelegramAlertResult,
@@ -122,10 +123,28 @@ function buildMessageWithItemLimit(
 	const cleanClientUrl = clientUrl.replace(/\/+$/, "");
 	const adminOrdersUrl = escapeTelegramHtml(`${cleanClientUrl}/admin/orders`);
 
+	const preOrderWindow = order.isPreOrder
+		? formatDeliveryWindowBn(
+				order.expectedDeliveryFrom,
+				order.expectedDeliveryTo,
+			)
+		: null;
+	const preOrderLines = order.isPreOrder
+		? [
+				"📦 ধরন: <b>প্রি-অর্ডার</b>",
+				...(preOrderWindow
+					? [
+							`🗓 আনুমানিক ডেলিভারি: <b>${escapeTelegramHtml(preOrderWindow, 80)}</b>`,
+						]
+					: []),
+			]
+		: [];
+
 	return [
 		header,
 		"",
 		`অর্ডার নম্বর: <code>#${orderNum}</code>`,
+		...preOrderLines,
 		`গ্রাহক: <b>${customer}</b>`,
 		`ফোন: ${phone}`,
 		`এলাকা: ${area}`,

@@ -19,6 +19,9 @@ export interface IWhatsAppOrderInput {
 	deliveryCharge: number;
 	grandTotal: number;
 	paymentMethod: "COD" | "BKASH";
+	isPreOrder?: boolean;
+	expectedDeliveryFrom?: Date | string | null;
+	expectedDeliveryTo?: Date | string | null;
 	payment?: {
 		trxId?: string | null;
 	} | null;

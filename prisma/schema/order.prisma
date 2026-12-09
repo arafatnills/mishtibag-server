@@ -27,6 +27,10 @@ model Order {
   paymentStatus PaymentStatus @default(UNPAID)
   orderStatus   OrderStatus   @default(PENDING)
 
+  isPreOrder           Boolean   @default(false)
+  expectedDeliveryFrom DateTime?
+  expectedDeliveryTo   DateTime?
+
   adminNote String?
   ipAddress String?
 
@@ -49,6 +53,7 @@ model Order {
   @@index([districtId])
   @@index([thanaId])
   @@index([grandTotal])
+  @@index([isPreOrder])
   @@index([createdAt])
   @@map("orders")
 }
@@ -65,8 +70,9 @@ model OrderItem {
   unitPrice     Int
   quantity      Int
   freeQuantity  Int     @default(0)
-  lineTotal     Int
-  offerTitle    String?
+  lineTotal          Int
+  offerTitle         String?
+  availabilityStatus AvailabilityStatus @default(AVAILABLE)
 
   orderId String
   order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Cascade)

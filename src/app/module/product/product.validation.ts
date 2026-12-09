@@ -1,7 +1,8 @@
 import z from "zod";
-import { UnitType } from "../../../generated/prisma/enums";
+import { AvailabilityStatus, UnitType } from "../../../generated/prisma/enums";
 import {
 	coercedInt,
+	nullableDate,
 	nullableInt,
 	nullableString,
 	optionalArray,
@@ -25,7 +26,7 @@ export const VariantInputZodSchema = z.object({
 	sortOrder: optionalInt(),
 });
 
-export const CreateProductZodSchema = z.object({
+const BaseProductShape = {
 	nameBn: z.string().trim().min(1, "Product Bangla name is required"),
 	nameEn: z.string().trim().min(1, "Product English name is required"),
 	slug: optionalString(),
@@ -40,14 +41,55 @@ export const CreateProductZodSchema = z.object({
 	isActive: optionalBoolean(),
 	isFeatured: optionalBoolean(),
 	sortOrder: optionalInt(),
+	availabilityStatus: z.enum(AvailabilityStatus).optional(),
+	expectedDeliveryFrom: nullableDate(),
+	expectedDeliveryTo: nullableDate(),
+	preOrderLimit: nullableInt(
+		z.number().int().min(1, "Pre-order limit must be a positive integer"),
+	),
+	preOrderNote: nullableString(),
+	preOrderNoteEn: nullableString(),
+	seasonEndsAt: nullableDate(),
 	metaTitle: nullableString(),
 	metaDescription: nullableString(),
 	categoryId: z.string().uuid("Valid categoryId is required"),
 	imageUrls: optionalArray(z.string().trim()),
 	variants: optionalArray(VariantInputZodSchema),
-});
+};
 
-export const UpdateProductZodSchema = CreateProductZodSchema.partial();
+function validateDeliveryDateWindow(
+	data: {
+		expectedDeliveryFrom?: Date | null;
+		expectedDeliveryTo?: Date | null;
+	},
+	ctx: z.RefinementCtx,
+) {
+	if (
+		data.expectedDeliveryFrom &&
+		data.expectedDeliveryTo &&
+		data.expectedDeliveryFrom > data.expectedDeliveryTo
+	) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["expectedDeliveryFrom"],
+			message: "Expected delivery start date must be on or before end date",
+		});
+	}
+}
+
+export const CreateProductZodSchema = z
+	.object({
+		...BaseProductShape,
+		availabilityStatus: z
+			.enum(AvailabilityStatus)
+			.default(AvailabilityStatus.AVAILABLE),
+	})
+	.superRefine(validateDeliveryDateWindow);
+
+export const UpdateProductZodSchema = z
+	.object(BaseProductShape)
+	.partial()
+	.superRefine(validateDeliveryDateWindow);
 
 export const ProductValidation = {
 	VariantInputZodSchema,

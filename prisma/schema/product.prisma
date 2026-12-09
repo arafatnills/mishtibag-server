@@ -24,6 +24,15 @@ model Product {
   isFeatured Boolean @default(false)
   sortOrder  Int     @default(0)
 
+  availabilityStatus   AvailabilityStatus @default(AVAILABLE)
+  expectedDeliveryFrom DateTime?
+  expectedDeliveryTo   DateTime?
+  preOrderLimit        Int?
+  preOrderRemaining    Int?
+  preOrderNote         String?
+  preOrderNoteEn       String?
+  seasonEndsAt         DateTime?
+
   metaTitle       String?
   metaDescription String?
 
@@ -45,6 +54,8 @@ model Product {
   @@index([soldCount])
   @@index([sortOrder])
   @@index([isActive, sortOrder])
+  @@index([availabilityStatus])
+  @@index([isActive, availabilityStatus])
   @@index([createdAt])
   @@map("products")
 }

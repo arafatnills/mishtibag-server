@@ -18,6 +18,7 @@ export interface IProductQuery extends IQuery {
 	inStock?: string;
 	hasOffer?: string;
 	featured?: string;
+	availability?: string;
 	sort?: string;
 	isActive?: string;
 }

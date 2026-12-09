@@ -4,6 +4,12 @@ import { deleteFromCloudinary, uploadToCloudinary } from "../../lib/cloudinary";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/AppError";
 import { getPagination, slugify } from "../../utils/helpers";
+import {
+	buildAvailabilityWhereCondition,
+	computeEffectiveAvailabilityStatus,
+	parseAvailabilityFilter,
+	toPublicProductDto,
+} from "./product.availability";
 import type {
 	ICreateProductPayload,
 	IProductQuery,
@@ -134,6 +140,13 @@ const getPublicProducts = async (query: IProductQuery) => {
 		andConditions.push({ isFeatured: true });
 	}
 
+	const availabilityFilter = parseAvailabilityFilter(query.availability);
+	if (availabilityFilter) {
+		andConditions.push(
+			buildAvailabilityWhereCondition(availabilityFilter, now),
+		);
+	}
+
 	if (query.hasOffer === "true") {
 		andConditions.push({
 			offers: {
@@ -183,7 +196,7 @@ const getPublicProducts = async (query: IProductQuery) => {
 	]);
 
 	return {
-		data,
+		data: data.map((product) => toPublicProductDto(product, now)),
 		meta: {
 			page,
 			limit,
@@ -205,6 +218,7 @@ const AdminProductsQueryZodSchema = z.object({
 	status: z.enum(["active", "inactive"]).optional(),
 	isActive: z.enum(["true", "false"]).optional(),
 	featured: z.enum(["true", "false"]).optional(),
+	availability: z.string().trim().optional(),
 	stock: z.enum(["in", "low", "out"]).optional(),
 	minPrice: z.coerce.number().int().min(0).optional(),
 	maxPrice: z.coerce.number().int().min(0).optional(),
@@ -228,6 +242,7 @@ const getAllProductsAdmin = async (rawQuery: IProductQuery) => {
 	const limit = query.limit;
 	const skip = (page - 1) * limit;
 	const search = (query.search || query.searchTerm || "").trim();
+	const now = new Date();
 
 	const andConditions: Prisma.ProductWhereInput[] = [];
 
@@ -283,6 +298,11 @@ const getAllProductsAdmin = async (rawQuery: IProductQuery) => {
 		andConditions.push({ offers: { none: { isActive: true } } });
 	}
 
+	const adminAvailability = parseAvailabilityFilter(query.availability);
+	if (adminAvailability) {
+		andConditions.push(buildAvailabilityWhereCondition(adminAvailability, now));
+	}
+
 	const where: Prisma.ProductWhereInput =
 		andConditions.length > 0 ? { AND: andConditions } : {};
 
@@ -306,7 +326,13 @@ const getAllProductsAdmin = async (rawQuery: IProductQuery) => {
 	]);
 
 	return {
-		data,
+		data: data.map((product) => ({
+			...product,
+			effectiveAvailabilityStatus: computeEffectiveAvailabilityStatus(
+				product,
+				now,
+			),
+		})),
 		meta: {
 			page,
 			limit,
@@ -317,6 +343,7 @@ const getAllProductsAdmin = async (rawQuery: IProductQuery) => {
 };
 
 const getProductBySlug = async (slug: string) => {
+	const now = new Date();
 	const product = await prisma.product.findUnique({
 		where: { slug },
 		include: productInclude,
@@ -338,8 +365,8 @@ const getProductBySlug = async (slug: string) => {
 	});
 
 	return {
-		product,
-		relatedProducts,
+		product: toPublicProductDto(product, now),
+		relatedProducts: relatedProducts.map((p) => toPublicProductDto(p, now)),
 	};
 };
 
@@ -357,7 +384,10 @@ const getProductByIdAdmin = async (id: string) => {
 		throw new AppError(httpStatus.NOT_FOUND, "Product not found");
 	}
 
-	return product;
+	return {
+		...product,
+		effectiveAvailabilityStatus: computeEffectiveAvailabilityStatus(product),
+	};
 };
 
 const createProduct = async (
@@ -414,10 +444,14 @@ const createProduct = async (
 
 	const { imageUrls: _imgUrls, variants: _vars, ...productFields } = payload;
 
+	const initialPreOrderRemaining =
+		payload.preOrderLimit !== undefined ? payload.preOrderLimit : null;
+
 	return prisma.product.create({
 		data: {
 			...productFields,
 			slug,
+			preOrderRemaining: initialPreOrderRemaining,
 			stock: computed.stock,
 			effectivePrice: computed.effectivePrice,
 			images: {
@@ -491,11 +525,44 @@ const updateProduct = async (
 
 	const { imageUrls, variants, ...productFields } = payload;
 
+	const mergedFrom =
+		payload.expectedDeliveryFrom !== undefined
+			? payload.expectedDeliveryFrom
+			: existing.expectedDeliveryFrom;
+	const mergedTo =
+		payload.expectedDeliveryTo !== undefined
+			? payload.expectedDeliveryTo
+			: existing.expectedDeliveryTo;
+	if (mergedFrom && mergedTo && mergedFrom > mergedTo) {
+		throw new AppError(
+			httpStatus.BAD_REQUEST,
+			"Expected delivery start date must be on or before end date",
+			"",
+			"VALIDATION_ERROR",
+		);
+	}
+
+	let nextPreOrderRemaining: number | null | undefined;
+	if (payload.preOrderLimit !== undefined) {
+		if (payload.preOrderLimit === null) {
+			nextPreOrderRemaining = null;
+		} else {
+			const consumed =
+				existing.preOrderLimit !== null && existing.preOrderRemaining !== null
+					? Math.max(0, existing.preOrderLimit - existing.preOrderRemaining)
+					: 0;
+			nextPreOrderRemaining = Math.max(0, payload.preOrderLimit - consumed);
+		}
+	}
+
 	await prisma.$transaction(async (tx) => {
 		await tx.product.update({
 			where: { id },
 			data: {
 				...productFields,
+				...(nextPreOrderRemaining !== undefined && {
+					preOrderRemaining: nextPreOrderRemaining,
+				}),
 				slug,
 				...(uploadedImages.length > 0 && {
 					images: { create: uploadedImages },

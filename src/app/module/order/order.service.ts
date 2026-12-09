@@ -1,6 +1,7 @@
 import httpStatus from "http-status";
 import type { Prisma } from "../../../generated/prisma/client";
 import {
+	AvailabilityStatus,
 	OrderStatus,
 	PaymentMethod,
 	PaymentStatus,
@@ -8,12 +9,13 @@ import {
 import { prisma } from "../../lib/prisma";
 import type { RequestUser } from "../../middleware/checkAuth";
 import { AppError } from "../../utils/AppError";
-import { calculateLineOffer, getPagination } from "../../utils/helpers";
+import { calculateLineOffer } from "../../utils/helpers";
 import { AbandonedCartServices } from "../abandoned-cart/abandonedCart.service";
 import { CouponServices } from "../coupon/coupon.service";
 import { DeliveryServices } from "../delivery/delivery.service";
 import { NotificationServices } from "../notification/notification.service";
 import { getPaymentProvider } from "../payment/payment.provider";
+import { computeEffectiveAvailabilityStatus } from "../product/product.availability";
 import type { IRequestMetaContext } from "../tracking/tracking.interface";
 import { TrackingServices } from "../tracking/tracking.service";
 import type {
@@ -57,8 +59,14 @@ const createOrder = async (
 	});
 
 	const productMap = new Map(products.map((p) => [p.id, p]));
+	const now = new Date();
 
 	let subtotal = 0;
+	let hasPreOrderItems = false;
+	let hasAvailableItems = false;
+	const expectedFromTimestamps: number[] = [];
+	const expectedToTimestamps: number[] = [];
+
 	const orderItemsData: {
 		productId: string;
 		variantId: string | null;
@@ -72,6 +80,8 @@ const createOrder = async (
 		freeQuantity: number;
 		lineTotal: number;
 		offerTitle: string | null;
+		availabilityStatus: AvailabilityStatus;
+		preOrderHasLimit: boolean;
 	}[] = [];
 
 	// Merge duplicate product+variant lines if sent separately
@@ -100,6 +110,36 @@ const createOrder = async (
 				httpStatus.BAD_REQUEST,
 				"একটি নির্বাচিত পণ্য বর্তমানে পাওয়া যাচ্ছে না",
 			);
+		}
+
+		const effectiveStatus = computeEffectiveAvailabilityStatus(product, now);
+		if (effectiveStatus === AvailabilityStatus.COMING_SOON) {
+			throw new AppError(
+				httpStatus.BAD_REQUEST,
+				`${product.nameBn} এখনও অর্ডার নেওয়া শুরু হয়নি (শীঘ্রই আসছে)`,
+				"",
+				"PRODUCT_COMING_SOON",
+			);
+		}
+		if (effectiveStatus === AvailabilityStatus.OUT_OF_SEASON) {
+			throw new AppError(
+				httpStatus.BAD_REQUEST,
+				`${product.nameBn} এর মৌসুম শেষ হয়েছে`,
+				"",
+				"PRODUCT_OUT_OF_SEASON",
+			);
+		}
+
+		if (effectiveStatus === AvailabilityStatus.PRE_ORDER) {
+			hasPreOrderItems = true;
+			if (product.expectedDeliveryFrom) {
+				expectedFromTimestamps.push(product.expectedDeliveryFrom.getTime());
+			}
+			if (product.expectedDeliveryTo) {
+				expectedToTimestamps.push(product.expectedDeliveryTo.getTime());
+			}
+		} else {
+			hasAvailableItems = true;
 		}
 
 		let unitPrice = product.salePrice ?? product.basePrice;
@@ -131,7 +171,19 @@ const createOrder = async (
 		);
 		const totalUnitsNeeded = item.quantity + offerResult.freeQuantity;
 
-		if (availableStock < totalUnitsNeeded) {
+		if (effectiveStatus === AvailabilityStatus.PRE_ORDER) {
+			if (
+				product.preOrderRemaining !== null &&
+				product.preOrderRemaining < totalUnitsNeeded
+			) {
+				throw new AppError(
+					httpStatus.BAD_REQUEST,
+					`${product.nameBn}${variantName ? ` (${variantName})` : ""} এর প্রি-অর্ডার সীমা অতিক্রম করেছে (বাকি: ${product.preOrderRemaining})`,
+					"",
+					"PREORDER_LIMIT_EXCEEDED",
+				);
+			}
+		} else if (availableStock < totalUnitsNeeded) {
 			throw new AppError(
 				httpStatus.BAD_REQUEST,
 				`${product.nameBn}${variantName ? ` (${variantName})` : ""} এর পর্যাপ্ত স্টক নেই (মজুদ: ${availableStock})`,
@@ -154,8 +206,29 @@ const createOrder = async (
 			freeQuantity: offerResult.freeQuantity,
 			lineTotal,
 			offerTitle: offerResult.offerTitle,
+			availabilityStatus: effectiveStatus,
+			preOrderHasLimit: product.preOrderRemaining !== null,
 		});
 	}
+
+	if (hasPreOrderItems && hasAvailableItems) {
+		throw new AppError(
+			httpStatus.BAD_REQUEST,
+			"প্রি-অর্ডার এবং সাধারণ পণ্য একসাথে অর্ডার করা যাবে না। অনুগ্রহ করে আলাদাভাবে অর্ডার করুন।",
+			"",
+			"MIXED_PREORDER_CART",
+		);
+	}
+
+	const orderIsPreOrder = hasPreOrderItems && !hasAvailableItems;
+	const orderExpectedDeliveryFrom =
+		orderIsPreOrder && expectedFromTimestamps.length > 0
+			? new Date(Math.min(...expectedFromTimestamps))
+			: null;
+	const orderExpectedDeliveryTo =
+		orderIsPreOrder && expectedToTimestamps.length > 0
+			? new Date(Math.max(...expectedToTimestamps))
+			: null;
 
 	// 3. Apply coupon if provided
 	let discount = 0;
@@ -199,9 +272,58 @@ const createOrder = async (
 	const year = new Date().getFullYear();
 
 	const createdOrder = await prisma.$transaction(async (tx) => {
-		// Atomic stock deduction
+		const txNow = new Date();
+		// Atomic stock / pre-order remaining deduction
 		for (const item of orderItemsData) {
 			const totalUnits = item.quantity + item.freeQuantity;
+			if (item.availabilityStatus === AvailabilityStatus.PRE_ORDER) {
+				if (item.preOrderHasLimit) {
+					const updatedPreOrder = await tx.product.updateMany({
+						where: {
+							id: item.productId,
+							isActive: true,
+							availabilityStatus: AvailabilityStatus.PRE_ORDER,
+							preOrderRemaining: { gte: totalUnits },
+							OR: [{ seasonEndsAt: null }, { seasonEndsAt: { gt: txNow } }],
+						},
+						data: {
+							preOrderRemaining: { decrement: totalUnits },
+							soldCount: { increment: totalUnits },
+						},
+					});
+					if (updatedPreOrder.count === 0) {
+						throw new AppError(
+							httpStatus.CONFLICT,
+							`${item.productNameBn} এর প্রি-অর্ডার সীমা শেষ হয়ে গেছে`,
+							"",
+							"PREORDER_LIMIT_EXCEEDED",
+						);
+					}
+				} else {
+					const updatedPreOrder = await tx.product.updateMany({
+						where: {
+							id: item.productId,
+							isActive: true,
+							availabilityStatus: AvailabilityStatus.PRE_ORDER,
+							preOrderRemaining: null,
+							OR: [{ seasonEndsAt: null }, { seasonEndsAt: { gt: txNow } }],
+						},
+						data: {
+							soldCount: { increment: totalUnits },
+						},
+					});
+					if (updatedPreOrder.count === 0) {
+						throw new AppError(
+							httpStatus.CONFLICT,
+							`${item.productNameBn} বর্তমানে প্রি-অর্ডারের জন্য উপলব্ধ নয়`,
+							"",
+							"PREORDER_UNAVAILABLE",
+						);
+					}
+				}
+				continue;
+			}
+
 			if (item.variantId) {
 				const updatedVar = await tx.productVariant.updateMany({
 					where: { id: item.variantId, stock: { gte: totalUnits } },
@@ -275,9 +397,14 @@ const createOrder = async (
 				paymentMethod: paymentPrep.method,
 				paymentStatus: paymentPrep.status,
 				orderStatus: OrderStatus.PENDING,
+				isPreOrder: orderIsPreOrder,
+				expectedDeliveryFrom: orderExpectedDeliveryFrom,
+				expectedDeliveryTo: orderExpectedDeliveryTo,
 				ipAddress,
 				items: {
-					create: orderItemsData,
+					create: orderItemsData.map(
+						({ preOrderHasLimit: _omit, ...itemRow }) => itemRow,
+					),
 				},
 				payment: {
 					create: {
@@ -358,6 +485,9 @@ const toPublicTrackedOrder = (order: {
 	paymentMethod: PaymentMethod;
 	paymentStatus: string;
 	orderStatus: OrderStatus;
+	isPreOrder: boolean;
+	expectedDeliveryFrom: Date | null;
+	expectedDeliveryTo: Date | null;
 	createdAt: Date;
 	updatedAt: Date;
 	deliveredAt: Date | null;
@@ -374,6 +504,7 @@ const toPublicTrackedOrder = (order: {
 		freeQuantity: number;
 		lineTotal: number;
 		offerTitle: string | null;
+		availabilityStatus: AvailabilityStatus;
 	}[];
 	statusHistory: {
 		id: string;
@@ -396,6 +527,9 @@ const toPublicTrackedOrder = (order: {
 	paymentMethod: order.paymentMethod,
 	paymentStatus: order.paymentStatus,
 	orderStatus: order.orderStatus,
+	isPreOrder: order.isPreOrder,
+	expectedDeliveryFrom: order.expectedDeliveryFrom,
+	expectedDeliveryTo: order.expectedDeliveryTo,
 	deliveredAt: order.deliveredAt,
 	cancelledAt: order.cancelledAt,
 	createdAt: order.createdAt,
@@ -418,6 +552,9 @@ const publicOrderSelect = {
 	paymentMethod: true,
 	paymentStatus: true,
 	orderStatus: true,
+	isPreOrder: true,
+	expectedDeliveryFrom: true,
+	expectedDeliveryTo: true,
 	deliveredAt: true,
 	cancelledAt: true,
 	createdAt: true,
@@ -435,6 +572,7 @@ const publicOrderSelect = {
 			freeQuantity: true,
 			lineTotal: true,
 			offerTitle: true,
+			availabilityStatus: true,
 		},
 	},
 	statusHistory: {
@@ -563,6 +701,7 @@ const AdminOrdersQueryZodSchema = z.object({
 	orderStatus: z.enum(OrderStatus).optional(),
 	paymentStatus: z.enum(PaymentStatus).optional(),
 	paymentMethod: z.enum(PaymentMethod).optional(),
+	isPreOrder: z.enum(["true", "false"]).optional(),
 	district: z.coerce.number().int().positive().optional(),
 	districtId: z.coerce.number().int().positive().optional(),
 	thana: z.coerce.number().int().positive().optional(),
@@ -612,6 +751,11 @@ const getAllOrdersAdmin = async (rawQuery: IOrderQuery) => {
 	}
 	if (query.paymentMethod) {
 		andConditions.push({ paymentMethod: query.paymentMethod });
+	}
+	if (query.isPreOrder === "true") {
+		andConditions.push({ isPreOrder: true });
+	} else if (query.isPreOrder === "false") {
+		andConditions.push({ isPreOrder: false });
 	}
 	const effectiveDistrict = query.district || query.districtId;
 	if (effectiveDistrict) {
@@ -737,6 +881,38 @@ const updateOrderStatus = async (
 		if (shouldRestoreStock) {
 			for (const item of order.items) {
 				const totalUnits = item.quantity + item.freeQuantity;
+				if (item.availabilityStatus === AvailabilityStatus.PRE_ORDER) {
+					if (item.productId) {
+						const prod = await tx.product.findUnique({
+							where: { id: item.productId },
+							select: {
+								preOrderLimit: true,
+								preOrderRemaining: true,
+								soldCount: true,
+							},
+						});
+						if (prod) {
+							const nextSold = Math.max(0, prod.soldCount - totalUnits);
+							let nextRemaining = prod.preOrderRemaining;
+							if (prod.preOrderRemaining !== null) {
+								nextRemaining = prod.preOrderRemaining + totalUnits;
+								if (prod.preOrderLimit !== null) {
+									nextRemaining = Math.min(prod.preOrderLimit, nextRemaining);
+								}
+							}
+							await tx.product.update({
+								where: { id: item.productId },
+								data: {
+									soldCount: nextSold,
+									...(prod.preOrderRemaining !== null && {
+										preOrderRemaining: nextRemaining,
+									}),
+								},
+							});
+						}
+					}
+					continue;
+				}
 				if (item.variantId) {
 					await tx.productVariant.updateMany({
 						where: { id: item.variantId },

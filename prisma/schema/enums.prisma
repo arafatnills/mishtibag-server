@@ -15,6 +15,13 @@ enum UnitType {
   LITER
 }
 
+enum AvailabilityStatus {
+  AVAILABLE
+  PRE_ORDER
+  COMING_SOON
+  OUT_OF_SEASON
+}
+
 enum DiscountType {
   PERCENTAGE
   FIXED
