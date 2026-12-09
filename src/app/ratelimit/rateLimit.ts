@@ -115,3 +115,58 @@ export const abandonedCartTokenRateLimit = rateLimit({
 	standardHeaders: true,
 	legacyHeaders: false,
 });
+
+export const courierActionRateLimit = rateLimit({
+	windowMs: 60 * 1000,
+	max: 60,
+	message: {
+		success: false,
+		message: "Too many courier API requests. Please slow down.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
+export const courierFraudRateLimit = rateLimit({
+	windowMs: 60 * 1000,
+	max: 30,
+	message: {
+		success: false,
+		message: "Too many customer risk check requests. Please slow down.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
+export const adminManualOrderRateLimit = rateLimit({
+	windowMs: 60 * 1000,
+	max: 30,
+	message: {
+		success: false,
+		message: "Too many manual order requests. Please slow down.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
+export const adminCustomerLookupRateLimit = rateLimit({
+	windowMs: 60 * 1000,
+	max: 60,
+	message: {
+		success: false,
+		message: "Too many customer lookup requests. Please slow down.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
+export const courierWebhookRateLimit = rateLimit({
+	windowMs: 60 * 1000,
+	max: 240,
+	message: {
+		success: false,
+		message: "Webhook rate limit exceeded.",
+	},
+	standardHeaders: true,
+	legacyHeaders: false,
+});

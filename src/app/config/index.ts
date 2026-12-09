@@ -61,6 +61,31 @@ const EnvZodSchema = z.object({
 			},
 			{ message: "TELEGRAM_API_BASE must be a valid http/https URL" },
 		),
+
+	STEADFAST_BASE_URL: z
+		.string()
+		.default("https://portal.packzy.com/api/v1")
+		.refine(
+			(val) => {
+				const trimmed = val.trim();
+				if (!trimmed) return true;
+				try {
+					const parsed = new URL(trimmed);
+					return parsed.protocol === "http:" || parsed.protocol === "https:";
+				} catch {
+					return false;
+				}
+			},
+			{ message: "STEADFAST_BASE_URL must be a valid http/https URL" },
+		),
+	STEADFAST_API_KEY: z.string().default(""),
+	STEADFAST_SECRET_KEY: z.string().default(""),
+	STEADFAST_WEBHOOK_TOKEN: z.string().default(""),
+	STEADFAST_TIMEOUT_MS: z.preprocess((val) => {
+		if (val === undefined || val === null || val === "") return 15000;
+		const num = Number(val);
+		return Number.isNaN(num) ? 15000 : Math.floor(num);
+	}, z.number().int().min(2000).max(60000).default(15000)),
 });
 
 /**
@@ -195,5 +220,15 @@ export default {
 		apiBase: (
 			env.TELEGRAM_API_BASE.trim() || "https://api.telegram.org"
 		).replace(/\/+$/, ""),
+	},
+
+	steadfast: {
+		baseUrl: (
+			env.STEADFAST_BASE_URL.trim() || "https://portal.packzy.com/api/v1"
+		).replace(/\/+$/, ""),
+		apiKey: env.STEADFAST_API_KEY.trim(),
+		secretKey: env.STEADFAST_SECRET_KEY.trim(),
+		webhookToken: env.STEADFAST_WEBHOOK_TOKEN.trim(),
+		timeoutMs: env.STEADFAST_TIMEOUT_MS,
 	},
 };

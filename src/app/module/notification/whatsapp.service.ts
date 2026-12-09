@@ -77,13 +77,26 @@ export function buildTemplateParameters(order: IWhatsAppOrderInput) {
  * Use TEMPLATE mode in production for guaranteed delivery outside the 24h window.
  * Intentionally omits full street address and unnecessary personal data.
  */
+const ORDER_SOURCE_LABELS_BN: Record<string, string> = {
+	FACEBOOK: "Facebook Messenger",
+	WHATSAPP: "WhatsApp",
+	PHONE: "ফোন কল",
+	OTHER: "অন্যান্য",
+};
+
 export function buildTextMessageBody(
 	order: IWhatsAppOrderInput,
 	isTest = false,
 ): string {
+	const manualLabel =
+		order.orderSource && order.orderSource !== "WEBSITE"
+			? ORDER_SOURCE_LABELS_BN[order.orderSource] || order.orderSource
+			: null;
 	const header = isTest
 		? "[TEST] মিষ্টিব্যাগ নতুন অর্ডার অ্যালার্ট"
-		: "মিষ্টিব্যাগ — নতুন অর্ডার এসেছে!";
+		: manualLabel
+			? `মিষ্টিব্যাগ — ম্যানুয়াল অর্ডার (${manualLabel})`
+			: "মিষ্টিব্যাগ — নতুন অর্ডার এসেছে!";
 
 	const itemLines = order.items.map((item) => {
 		const variantPart = item.variantName ? ` (${item.variantName})` : "";

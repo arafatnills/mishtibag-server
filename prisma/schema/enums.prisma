@@ -68,3 +68,19 @@ enum AbandonedCartStatus {
   RECOVERED
   EXPIRED
 }
+
+enum CourierEventSource {
+  BOOKING
+  REFRESH
+  WEBHOOK
+  PICKUP_REQUEST
+  RETURN_REQUEST
+}
+
+enum OrderSource {
+  WEBSITE
+  FACEBOOK
+  WHATSAPP
+  PHONE
+  OTHER
+}

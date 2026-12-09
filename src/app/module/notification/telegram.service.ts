@@ -75,6 +75,13 @@ function getPaymentSummaryHtml(order: INotificationOrderInput): string {
 	return "💵 পেমেন্ট: <b>ক্যাশ অন ডেলিভারি (COD)</b>";
 }
 
+const ORDER_SOURCE_LABELS_BN: Record<string, string> = {
+	FACEBOOK: "Facebook",
+	WHATSAPP: "WhatsApp",
+	PHONE: "ফোন কল",
+	OTHER: "অন্যান্য",
+};
+
 function buildMessageWithItemLimit(
 	order: INotificationOrderInput,
 	clientUrl: string,
@@ -82,9 +89,15 @@ function buildMessageWithItemLimit(
 	itemLimit: number,
 	maxFieldLen: { customer: number; location: number; product: number },
 ): string {
+	const manualLabel =
+		order.orderSource && order.orderSource !== "WEBSITE"
+			? ORDER_SOURCE_LABELS_BN[order.orderSource] || order.orderSource
+			: null;
 	const header = isTest
 		? "🧪 <b>টেস্ট অর্ডার অ্যালার্ট (Telegram)</b>"
-		: "🛒 <b>নতুন অর্ডার এসেছে!</b>";
+		: manualLabel
+			? `📝 <b>ম্যানুয়াল অর্ডার এসেছে (${escapeTelegramHtml(manualLabel, 30)})!</b>`
+			: "🛒 <b>নতুন অর্ডার এসেছে!</b>";
 
 	const orderNum = escapeTelegramHtml(order.orderNumber, 48);
 	const customer = escapeTelegramHtml(order.customerName, maxFieldLen.customer);
@@ -408,6 +421,60 @@ export async function sendTelegramAlert(
 					success: false,
 					errorCode: "UNEXPECTED_ERROR",
 					errorMessage: "Unexpected failure sending Telegram alert",
+				},
+	);
+
+	const firstSuccess = results.find((r) => r.success);
+	const firstError = results.find((r) => !r.success);
+
+	return {
+		success: Boolean(firstSuccess),
+		messageId: firstSuccess?.messageId,
+		errorCode: firstSuccess ? undefined : firstError?.errorCode,
+		errorMessage: firstSuccess ? undefined : firstError?.errorMessage,
+		results,
+	};
+}
+
+export async function sendTelegramCustomHtmlNotice(
+	htmlText: string,
+	options: Pick<
+		ITelegramSendOptions,
+		"fetchFn" | "timeoutMs" | "configOverride"
+	> = {},
+): Promise<ITelegramAlertResult> {
+	const runtime = resolveRuntimeConfig(options.configOverride);
+	const fetchFn = options.fetchFn ?? fetch;
+	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+	if (!runtime.botToken || runtime.chatIds.length === 0) {
+		return {
+			success: false,
+			errorCode: "NOT_CONFIGURED",
+			errorMessage: "Telegram configuration is incomplete",
+			results: [],
+		};
+	}
+
+	const safeHtml =
+		htmlText.length > TELEGRAM_MAX_MESSAGE_LENGTH
+			? htmlText.slice(0, TELEGRAM_MAX_MESSAGE_LENGTH - 1)
+			: htmlText;
+
+	const settled = await Promise.allSettled(
+		runtime.chatIds.map((chatId) =>
+			sendTelegramMessage(runtime, chatId, safeHtml, fetchFn, timeoutMs),
+		),
+	);
+
+	const results: ITelegramSingleResult[] = settled.map((entry, idx) =>
+		entry.status === "fulfilled"
+			? entry.value
+			: {
+					chatId: maskChatId(runtime.chatIds[idx] ?? ""),
+					success: false,
+					errorCode: "UNEXPECTED_ERROR",
+					errorMessage: "Unexpected failure sending Telegram notice",
 				},
 	);
 

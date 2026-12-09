@@ -3,6 +3,7 @@ import httpStatus from "http-status";
 import { AppError } from "../../utils/AppError";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/sendResponse";
+import { CourierServices } from "../courier/courier.service";
 import { extractClientIp } from "../tracking/meta.service";
 import { OrderServices } from "./order.service";
 import { OrderValidation } from "./order.validation";
@@ -101,9 +102,60 @@ const updateOrderPaymentStatus = catchAsync(
 	},
 );
 
+const trackOrderCourierSteps = catchAsync(
+	async (req: Request, res: Response) => {
+		const parsed = OrderValidation.TrackOrderStepsQueryZodSchema.safeParse(
+			req.query,
+		);
+		if (!parsed.success) {
+			throw new AppError(
+				httpStatus.BAD_REQUEST,
+				parsed.error.issues[0].message,
+			);
+		}
+		const result = await CourierServices.getPublicTrackSteps(parsed.data);
+		sendResponse(res, {
+			statusCode: httpStatus.OK,
+			success: true,
+			message: "Courier tracking steps retrieved",
+			data: result,
+		});
+	},
+);
+
+const createManualOrder = catchAsync(async (req: Request, res: Response) => {
+	if (!req.user) {
+		throw new AppError(httpStatus.UNAUTHORIZED, "Unauthorized");
+	}
+	const ip = extractClientIp(
+		req.headers as Record<string, string | string[] | undefined>,
+		req.ip || req.socket.remoteAddress,
+	);
+	const result = await OrderServices.createManualOrder(req.body, req.user, ip);
+	sendResponse(res, {
+		statusCode: httpStatus.CREATED,
+		success: true,
+		message: "Manual order created successfully",
+		data: result,
+	});
+});
+
+const previewManualOrder = catchAsync(async (req: Request, res: Response) => {
+	const result = await OrderServices.previewManualOrder(req.body);
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Manual order preview calculated",
+		data: result,
+	});
+});
+
 export const OrderController = {
 	createOrder,
+	previewManualOrder,
+	createManualOrder,
 	trackOrder,
+	trackOrderCourierSteps,
 	getAllOrdersAdmin,
 	getOrderByIdAdmin,
 	updateOrderStatus,

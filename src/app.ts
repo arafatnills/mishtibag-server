@@ -20,12 +20,21 @@ import { BannerRoutes } from "./app/module/banner/banner.route";
 import { CategoryRoutes } from "./app/module/category/category.route";
 import { ContactRoutes } from "./app/module/contact/contact.route";
 import { CouponRoutes } from "./app/module/coupon/coupon.route";
-import { CustomerRoutes } from "./app/module/customer/customer.route";
+import {
+	CourierCustomerRoutes,
+	CourierOrderRoutes,
+	CourierRoutes,
+	CourierWebhookRoutes,
+} from "./app/module/courier/courier.route";
+import {
+	CustomerAdminLookupRoutes,
+	CustomerRoutes,
+} from "./app/module/customer/customer.route";
 import { DeliveryRoutes } from "./app/module/delivery/delivery.route";
 import { LocationRoutes } from "./app/module/location/location.route";
 import { NotificationRoutes } from "./app/module/notification/notification.route";
 import { OfferRoutes } from "./app/module/offer/offer.route";
-import { OrderRoutes } from "./app/module/order/order.route";
+import { OrderAdminRoutes, OrderRoutes } from "./app/module/order/order.route";
 import { PaymentRoutes } from "./app/module/payment/payment.route";
 import { ProductRoutes } from "./app/module/product/product.route";
 import { SettingRoutes } from "./app/module/setting/setting.route";
@@ -57,16 +66,23 @@ const corsOptions: cors.CorsOptions = {
 	maxAge: 86400,
 };
 
-// Register CORS first so preflight and all responses (including errors/404) get CORS headers
-app.use(cors(corsOptions));
-app.options("/{*splat}", cors(corsOptions));
-
 app.use(
 	helmet({
 		// API only serves JSON; allow images/resources to be embedded cross-origin
 		crossOriginResourcePolicy: { policy: "cross-origin" },
 	}),
 );
+
+// Public courier webhooks (no CORS required, tight body limit, token authenticated)
+app.use(
+	"/api/v1/webhooks",
+	express.json({ limit: "128kb" }),
+	CourierWebhookRoutes,
+);
+
+// Register CORS first so preflight and all responses (including errors/404) get CORS headers
+app.use(cors(corsOptions));
+app.options("/{*splat}", cors(corsOptions));
 
 // Enable URL-encoded form data parsing
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
@@ -95,6 +111,11 @@ app.use("/api/v1/track", TrackingPublicRoutes);
 app.use("/api/v1/admin/tracking", TrackingAdminRoutes);
 app.use("/api/v1/abandoned-carts", AbandonedCartPublicRoutes);
 app.use("/api/v1/admin/abandoned-carts", AbandonedCartAdminRoutes);
+app.use("/api/v1/admin/courier", CourierRoutes);
+app.use("/api/v1/admin/orders", OrderAdminRoutes);
+app.use("/api/v1/admin/orders", CourierOrderRoutes);
+app.use("/api/v1/admin/customers", CustomerAdminLookupRoutes);
+app.use("/api/v1/admin/customers", CourierCustomerRoutes);
 
 // Health check routes
 app.get("/health", (_req: Request, res: Response) => {

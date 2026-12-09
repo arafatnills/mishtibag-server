@@ -3,6 +3,7 @@ import { Role } from "../../../generated/prisma/enums";
 import { auth } from "../../middleware/checkAuth";
 import { validateRequest } from "../../middleware/validateRequest";
 import {
+	adminManualOrderRateLimit,
 	publicOrderRateLimit,
 	trackOrderRateLimit,
 } from "../../ratelimit/rateLimit";
@@ -10,6 +11,7 @@ import { OrderController } from "./order.controller";
 import { OrderValidation } from "./order.validation";
 
 const router = Router();
+const adminRouter = Router();
 
 // Public routes
 router.post(
@@ -20,6 +22,11 @@ router.post(
 );
 
 router.get("/track", trackOrderRateLimit, OrderController.trackOrder);
+router.get(
+	"/track/steps",
+	trackOrderRateLimit,
+	OrderController.trackOrderCourierSteps,
+);
 
 // Admin routes
 router.get("/admin/all", auth(Role.ADMIN), OrderController.getAllOrdersAdmin);
@@ -39,4 +46,22 @@ router.patch(
 	OrderController.updateOrderPaymentStatus,
 );
 
+// Dedicated routes mounted on /api/v1/admin/orders
+adminRouter.post(
+	"/manual/preview",
+	auth(Role.ADMIN),
+	adminManualOrderRateLimit,
+	validateRequest(OrderValidation.ManualOrderPreviewZodSchema),
+	OrderController.previewManualOrder,
+);
+
+adminRouter.post(
+	"/manual",
+	auth(Role.ADMIN),
+	adminManualOrderRateLimit,
+	validateRequest(OrderValidation.CreateManualOrderZodSchema),
+	OrderController.createManualOrder,
+);
+
 export const OrderRoutes = router;
+export const OrderAdminRoutes = adminRouter;

@@ -145,6 +145,15 @@ See [docs/PREORDER_AND_NAVBAR.md](./docs/PREORDER_AND_NAVBAR.md) for:
 
 ---
 
+## Steadfast Courier Integration
+
+See [docs/STEADFAST.md](./docs/STEADFAST.md) for:
+- Parcel booking rules, sanitization limits, COD calculation, and bKash unverified guard
+- Delivery status mapping table, approval-pending handling, and attention flags
+- Webhook setup, idempotency, 401/429 circuit protection, fraud-check advisory badge, and going-live steps
+
+---
+
 ## Frontend Setup (`mishtibag-Client`)
 
 ### 1. Environment Variables

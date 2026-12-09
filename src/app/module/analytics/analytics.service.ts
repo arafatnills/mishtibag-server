@@ -193,6 +193,34 @@ const getDashboardAnalytics = async (rawQuery: unknown = {}) => {
 		}
 	}
 
+	const [
+		courierBookedCount,
+		courierInDeliveryCount,
+		courierDeliveredCount,
+		courierReturnedCount,
+		courierAttentionCount,
+	] = await Promise.all([
+		prisma.order.count({ where: { consignmentId: { not: null } } }),
+		prisma.order.count({
+			where: { consignmentId: { not: null }, orderStatus: OrderStatus.SHIPPED },
+		}),
+		prisma.order.count({
+			where: {
+				consignmentId: { not: null },
+				orderStatus: OrderStatus.DELIVERED,
+			},
+		}),
+		prisma.order.count({
+			where: {
+				consignmentId: { not: null },
+				orderStatus: OrderStatus.RETURNED,
+			},
+		}),
+		prisma.order.count({
+			where: { consignmentId: { not: null }, courierNeedsAttention: true },
+		}),
+	]);
+
 	const ordersByStatus: Record<string, number> = {};
 	for (const g of statusGroups) {
 		ordersByStatus[g.orderStatus] = g._count.id;
@@ -222,6 +250,13 @@ const getDashboardAnalytics = async (rawQuery: unknown = {}) => {
 		},
 		totalOrders,
 		ordersByStatus,
+		courierSummary: {
+			bookedCount: courierBookedCount,
+			inDeliveryCount: courierInDeliveryCount,
+			deliveredCount: courierDeliveredCount,
+			returnedCount: courierReturnedCount,
+			attentionCount: courierAttentionCount,
+		},
 		pendingBkashCount,
 		unreadMessages,
 		lowStockProducts,

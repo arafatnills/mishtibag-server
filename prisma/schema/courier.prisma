@@ -1,0 +1,32 @@
+model CourierEvent {
+  id               String             @id @default(uuid())
+  orderId          String?
+  order            Order?             @relation(fields: [orderId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  source           CourierEventSource
+  status           String?
+  eventKey         String?            @unique
+  processingStatus String             @default("PROCESSED") // PROCESSED | IGNORED | FAILED
+  note             String?
+  payload          Json?
+  createdAt        DateTime           @default(now())
+
+  @@index([orderId])
+  @@index([createdAt])
+  @@index([orderId, createdAt])
+  @@map("courier_events")
+}
+
+model CourierFraudCache {
+  phone          String   @id
+  riskLevel      String   @default("UNKNOWN") // LOW | MEDIUM | HIGH | UNKNOWN
+  totalParcels   Int?
+  deliveredCount Int?
+  cancelledCount Int?
+  successRate    Float?
+  rawResponse    Json
+  fetchedAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([fetchedAt])
+  @@map("courier_fraud_cache")
+}

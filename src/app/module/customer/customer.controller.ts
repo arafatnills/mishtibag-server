@@ -31,7 +31,23 @@ const getCustomerOrdersAdmin = catchAsync(
 	},
 );
 
+const lookupCustomerByPhone = catchAsync(
+	async (req: Request, res: Response) => {
+		const rawPhone = typeof req.query.phone === "string" ? req.query.phone : "";
+		const result = await CustomerServices.lookupCustomerByPhone(rawPhone);
+		sendResponse(res, {
+			statusCode: httpStatus.OK,
+			success: true,
+			message: result.found
+				? "Customer record found"
+				: "No previous order for this phone",
+			data: result,
+		});
+	},
+);
+
 export const CustomerController = {
 	getCustomersAdmin,
 	getCustomerOrdersAdmin,
+	lookupCustomerByPhone,
 };

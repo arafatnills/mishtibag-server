@@ -27,18 +27,35 @@ model Order {
   paymentStatus PaymentStatus @default(UNPAID)
   orderStatus   OrderStatus   @default(PENDING)
 
-  isPreOrder           Boolean   @default(false)
+  isPreOrder           Boolean     @default(false)
   expectedDeliveryFrom DateTime?
   expectedDeliveryTo   DateTime?
 
-  adminNote String?
-  ipAddress String?
+  orderSource      OrderSource @default(WEBSITE)
+  createdByAdminId String?
+  adminNote        String?
+  ipAddress        String?
+
+  // Steadfast Courier fields (all nullable/defaulted for additive migration)
+  courierProvider        String?
+  consignmentId          String?
+  trackingCode           String?
+  courierStatus          String?
+  courierNeedsAttention  Boolean   @default(false)
+  courierBookedAt        DateTime?
+  courierStatusUpdatedAt DateTime?
+  courierCodAmount       Int?
+  courierError           String?
+  courierLastRaw         Json?
+  bookedByAdminId        String?
+  courierBookingLockUntil DateTime?
 
   items            OrderItem[]
   statusHistory    OrderStatusHistory[]
   payment          Payment?
   notificationLogs NotificationLog[]
   trackingLogs     TrackingLog[]
+  courierEvents    CourierEvent[]
 
   deliveredAt DateTime?
   cancelledAt DateTime?
@@ -54,6 +71,11 @@ model Order {
   @@index([thanaId])
   @@index([grandTotal])
   @@index([isPreOrder])
+  @@index([orderSource])
+  @@index([courierStatus])
+  @@index([consignmentId])
+  @@index([trackingCode])
+  @@index([courierNeedsAttention])
   @@index([createdAt])
   @@map("orders")
 }

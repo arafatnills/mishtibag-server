@@ -1,5 +1,6 @@
 import z from "zod";
 import {
+	OrderSource,
 	OrderStatus,
 	PaymentMethod,
 	PaymentStatus,
@@ -111,9 +112,135 @@ export const UpdateOrderPaymentStatusZodSchema = z.object({
 	),
 });
 
+export const TrackOrderStepsQueryZodSchema = z.object({
+	orderNumber: z
+		.string()
+		.trim()
+		.transform(normalizeOrderNumber)
+		.refine((v) => /^MB-\d{4}-\d{6}$/.test(v), {
+			message: "সঠিক অর্ডার আইডি দিন (যেমন: MB-2026-000001)",
+		}),
+	phone: z
+		.string()
+		.trim()
+		.optional()
+		.transform((v) => (v ? normalizeBdPhone(v) : undefined))
+		.refine((v) => !v || BD_PHONE_REGEX.test(v), {
+			message: "সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন",
+		}),
+});
+
+const OrderItemInputZodSchema = z.object({
+	productId: z.string().uuid("Invalid productId"),
+	variantId: z.string().uuid().nullable().optional(),
+	quantity: z.number().int().min(1, "Quantity must be at least 1"),
+});
+
+export const ManualOrderPreviewZodSchema = z.object({
+	districtId: z.number().int().positive("জেলা নির্বাচন করুন"),
+	thanaId: z.number().int().positive("থানা/উপজেলা নির্বাচন করুন"),
+	couponCode: z.preprocess(
+		(val) => (val === "" || val === null ? undefined : val),
+		z
+			.string()
+			.trim()
+			.transform((v) => v.toUpperCase())
+			.optional(),
+	),
+	deliveryChargeOverride: z.preprocess(
+		(val) => (val === "" || val === null ? undefined : val),
+		z.coerce.number().int().min(0, "ডেলিভারি চার্জ ০ বা বেশি হতে হবে").optional(),
+	),
+	items: z
+		.array(OrderItemInputZodSchema)
+		.min(1, "অর্ডারে কমপক্ষে একটি পণ্য থাকতে হবে"),
+});
+
+export const CreateManualOrderZodSchema = z
+	.object({
+		customerName: z.string().trim().min(2, "গ্রাহকের নাম কমপক্ষে ২ অক্ষরের হতে হবে"),
+		phone: z
+			.string()
+			.trim()
+			.transform(normalizeBdPhone)
+			.refine((val) => BD_PHONE_REGEX.test(val), {
+				message: "সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)",
+			}),
+		email: z.email("সঠিক ইমেইল দিন").trim().optional().or(z.literal("")),
+		address: z.string().trim().min(5, "বিস্তারিত ঠিকানা লিখুন"),
+		districtId: z.number().int().positive("জেলা নির্বাচন করুন"),
+		thanaId: z.number().int().positive("থানা/উপজেলা নির্বাচন করুন"),
+		deliveryNote: z.preprocess(
+			(val) => (val === "" || val === null ? undefined : val),
+			z.string().trim().max(500).optional(),
+		),
+		couponCode: z.preprocess(
+			(val) => (val === "" || val === null ? undefined : val),
+			z
+				.string()
+				.trim()
+				.transform((v) => v.toUpperCase())
+				.optional(),
+		),
+		paymentMethod: z.enum(PaymentMethod),
+		paymentStatus: z.enum(PaymentStatus).optional(),
+		bkashSenderNumber: z.preprocess(
+			(val) => (val === "" || val === null ? undefined : val),
+			z.string().trim().optional(),
+		),
+		bkashTrxId: z.preprocess(
+			(val) => (val === "" || val === null ? undefined : val),
+			z.string().trim().optional(),
+		),
+		orderSource: z.enum([
+			OrderSource.FACEBOOK,
+			OrderSource.WHATSAPP,
+			OrderSource.PHONE,
+			OrderSource.OTHER,
+		]),
+		orderStatus: z
+			.enum([OrderStatus.PENDING, OrderStatus.CONFIRMED])
+			.default(OrderStatus.CONFIRMED),
+		adminNote: z.preprocess(
+			(val) => (val === "" || val === null ? undefined : val),
+			z.string().trim().max(1000).optional(),
+		),
+		deliveryChargeOverride: z.preprocess(
+			(val) => (val === "" || val === null ? undefined : val),
+			z.coerce
+				.number()
+				.int()
+				.min(0, "ডেলিভারি চার্জ ০ বা তার বেশি হতে হবে")
+				.max(100000)
+				.optional(),
+		),
+		deliveryOverrideReason: z.preprocess(
+			(val) => (val === "" || val === null ? undefined : val),
+			z.string().trim().max(300).optional(),
+		),
+		items: z
+			.array(OrderItemInputZodSchema)
+			.min(1, "অর্ডারে কমপক্ষে একটি পণ্য থাকতে হবে"),
+	})
+	.superRefine((data, ctx) => {
+		if (
+			data.deliveryChargeOverride !== undefined &&
+			!data.deliveryOverrideReason?.trim()
+		) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["deliveryOverrideReason"],
+				message: "ডেলিভারি চার্জ পরিবর্তন করলে কারণ উল্লেখ করা আবশ্যক",
+			});
+		}
+	});
+
 export const OrderValidation = {
 	CreateOrderZodSchema,
+	ManualOrderPreviewZodSchema,
+	CreateManualOrderZodSchema,
 	TrackOrderQueryZodSchema,
+	TrackOrderStepsQueryZodSchema,
 	UpdateOrderStatusZodSchema,
 	UpdateOrderPaymentStatusZodSchema,
 };

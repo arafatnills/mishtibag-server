@@ -1,7 +1,13 @@
+import httpStatus from "http-status";
 import z from "zod";
 import type { IQuery } from "../../interfaces";
 import { prisma } from "../../lib/prisma";
-import { normalizePhoneSearch } from "../../utils/helpers";
+import { AppError } from "../../utils/AppError";
+import {
+	BD_PHONE_REGEX,
+	normalizeBdPhone,
+	normalizePhoneSearch,
+} from "../../utils/helpers";
 import { parseQuery } from "../../utils/queryValidation";
 
 const AdminCustomersQueryZodSchema = z.object({
@@ -170,7 +176,62 @@ const getCustomerOrdersAdmin = async (phone: string, rawQuery: IQuery = {}) => {
 	};
 };
 
+const lookupCustomerByPhone = async (rawPhone: string) => {
+	const normalized = normalizeBdPhone((rawPhone || "").trim());
+	if (!BD_PHONE_REGEX.test(normalized)) {
+		throw new AppError(
+			httpStatus.BAD_REQUEST,
+			"সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (01XXXXXXXXX)",
+		);
+	}
+
+	const latestOrder = await prisma.order.findFirst({
+		where: { phone: normalized },
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+		select: {
+			customerName: true,
+			phone: true,
+			email: true,
+			districtId: true,
+			districtName: true,
+			thanaId: true,
+			thanaName: true,
+			address: true,
+			createdAt: true,
+		},
+	});
+
+	if (!latestOrder) {
+		return {
+			found: false,
+			phone: normalized,
+			customerName: null,
+			email: null,
+			districtId: null,
+			districtName: null,
+			thanaId: null,
+			thanaName: null,
+			address: null,
+			lastOrderAt: null,
+		};
+	}
+
+	return {
+		found: true,
+		phone: latestOrder.phone,
+		customerName: latestOrder.customerName,
+		email: latestOrder.email,
+		districtId: latestOrder.districtId,
+		districtName: latestOrder.districtName,
+		thanaId: latestOrder.thanaId,
+		thanaName: latestOrder.thanaName,
+		address: latestOrder.address,
+		lastOrderAt: latestOrder.createdAt.toISOString(),
+	};
+};
+
 export const CustomerServices = {
 	getCustomersAdmin,
 	getCustomerOrdersAdmin,
+	lookupCustomerByPhone,
 };

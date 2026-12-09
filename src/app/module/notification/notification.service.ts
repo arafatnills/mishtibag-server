@@ -14,9 +14,11 @@ import type {
 	IWhatsAppSendOptions,
 } from "./notification.interface";
 import {
+	escapeTelegramHtml,
 	maskChatId,
 	scrubSecretToken,
 	sendTelegramAlert,
+	sendTelegramCustomHtmlNotice,
 } from "./telegram.service";
 import { maskPhoneNumber, sendWhatsAppAlert } from "./whatsapp.service";
 
@@ -520,8 +522,43 @@ const getWhatsAppLogs = (rawQuery: unknown = {}) =>
 const getTelegramLogs = (rawQuery: unknown = {}) =>
 	getNotificationLogsByChannel("TELEGRAM", rawQuery);
 
+const notifyCourierAttentionTelegram = async (
+	input: {
+		orderNumber: string;
+		courierStatus: string;
+		statusLabelBn: string;
+		trackingCode?: string | null;
+	},
+	options: { fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<void> => {
+	try {
+		const siteSetting = await getSiteNotificationSettings();
+		if (!siteSetting.telegramAlertsEnabled) return;
+		const chatIds = getCombinedTelegramChatIds(
+			siteSetting.telegramExtraChatIds,
+		);
+		if (!config.telegram.botToken || chatIds.length === 0) return;
+
+		const safeOrder = escapeTelegramHtml(input.orderNumber, 48);
+		const safeLabel = escapeTelegramHtml(input.statusLabelBn, 120);
+		const trackingSuffix = input.trackingCode
+			? ` (Tracking: <code>${escapeTelegramHtml(input.trackingCode, 64)}</code>)`
+			: "";
+		const line = `⚠️ <b>কুরিয়ার আপডেট (${safeOrder})</b>: ${safeLabel}${trackingSuffix}`;
+
+		await sendTelegramCustomHtmlNotice(line, {
+			fetchFn: options.fetchFn,
+			timeoutMs: options.timeoutMs,
+			configOverride: { chatIds },
+		});
+	} catch {
+		// Never fail webhook or status sync on notification errors
+	}
+};
+
 export const NotificationServices = {
 	notifyNewOrder,
+	notifyCourierAttentionTelegram,
 	getWhatsAppStatus,
 	getWhatsAppLogs,
 	updateWhatsAppSettings,

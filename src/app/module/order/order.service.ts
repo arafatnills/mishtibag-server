@@ -2,6 +2,7 @@ import httpStatus from "http-status";
 import type { Prisma } from "../../../generated/prisma/client";
 import {
 	AvailabilityStatus,
+	OrderSource,
 	OrderStatus,
 	PaymentMethod,
 	PaymentStatus,
@@ -9,272 +10,78 @@ import {
 import { prisma } from "../../lib/prisma";
 import type { RequestUser } from "../../middleware/checkAuth";
 import { AppError } from "../../utils/AppError";
-import { calculateLineOffer } from "../../utils/helpers";
+import { BD_PHONE_REGEX, normalizeBdPhone } from "../../utils/helpers";
 import { AbandonedCartServices } from "../abandoned-cart/abandonedCart.service";
-import { CouponServices } from "../coupon/coupon.service";
-import { DeliveryServices } from "../delivery/delivery.service";
+import { parseSteadfastFraudResponse } from "../courier/courier.fraud";
+import { truncateJsonSafe } from "../courier/courier.sanitizers";
+import { mapSteadfastStatus } from "../courier/steadfast.mapper";
 import { NotificationServices } from "../notification/notification.service";
 import { getPaymentProvider } from "../payment/payment.provider";
-import { computeEffectiveAvailabilityStatus } from "../product/product.availability";
 import type { IRequestMetaContext } from "../tracking/tracking.interface";
 import { TrackingServices } from "../tracking/tracking.service";
 import type {
+	ICreateManualOrderPayload,
 	ICreateOrderPayload,
+	IManualOrderPreviewPayload,
 	IOrderQuery,
 	ITrackOrderQuery,
 	IUpdateOrderPaymentStatusPayload,
 	IUpdateOrderStatusPayload,
 } from "./order.interface";
+import {
+	computeOrderPricing,
+	type IComputedOrderPricing,
+} from "./order.pricing";
 
-const createOrder = async (
-	payload: ICreateOrderPayload,
-	ipAddress?: string,
-	reqMeta: IRequestMetaContext = {},
-) => {
-	// 1. Validate district & thana relationship
-	const [district, thana] = await Promise.all([
-		prisma.district.findUnique({ where: { id: payload.districtId } }),
-		prisma.thana.findUnique({ where: { id: payload.thanaId } }),
-	]);
+const BKASH_TRX_REGEX = /^[A-Za-z0-9]{8,12}$/;
 
-	if (!district) {
-		throw new AppError(httpStatus.BAD_REQUEST, "নির্বাচিত জেলা পাওয়া যায়নি");
-	}
-	if (!thana || thana.districtId !== district.id) {
-		throw new AppError(
-			httpStatus.BAD_REQUEST,
-			"নির্বাচিত থানা/উপজেলা এই জেলার অন্তর্ভুক্ত নয়",
-		);
-	}
+const MANUAL_ORDER_SOURCE_LABELS_BN: Record<
+	Exclude<OrderSource, "WEBSITE">,
+	string
+> = {
+	FACEBOOK: "Facebook",
+	WHATSAPP: "WhatsApp",
+	PHONE: "ফোন কল",
+	OTHER: "অন্যান্য",
+};
 
-	// 2. Fetch products & active offers from DB (never trust client prices)
-	const productIds = [...new Set(payload.items.map((item) => item.productId))];
-	const products = await prisma.product.findMany({
-		where: { id: { in: productIds }, isActive: true },
-		include: {
-			images: { take: 1, orderBy: { sortOrder: "asc" } },
-			variants: { where: { isActive: true } },
-			offers: { where: { isActive: true } },
-		},
-	});
+interface IPreparedOrderPayment {
+	method: PaymentMethod;
+	provider: string;
+	status: PaymentStatus;
+	amount: number;
+	senderNumber?: string | null;
+	trxId?: string | null;
+	verifiedAt?: Date;
+	verifiedBy?: string;
+}
 
-	const productMap = new Map(products.map((p) => [p.id, p]));
-	const now = new Date();
+interface IOrderCreationMeta {
+	customerName: string;
+	phone: string;
+	email: string | null;
+	address: string;
+	deliveryNote?: string;
+	orderStatus: OrderStatus;
+	orderSource: OrderSource;
+	createdByAdminId?: string | null;
+	adminNote?: string | null;
+	ipAddress?: string;
+	historyNote: string;
+	historyChangedBy: string;
+}
 
-	let subtotal = 0;
-	let hasPreOrderItems = false;
-	let hasAvailableItems = false;
-	const expectedFromTimestamps: number[] = [];
-	const expectedToTimestamps: number[] = [];
-
-	const orderItemsData: {
-		productId: string;
-		variantId: string | null;
-		productNameBn: string;
-		productNameEn: string;
-		variantName: string | null;
-		imageUrl: string | null;
-		unitLabel: string;
-		unitPrice: number;
-		quantity: number;
-		freeQuantity: number;
-		lineTotal: number;
-		offerTitle: string | null;
-		availabilityStatus: AvailabilityStatus;
-		preOrderHasLimit: boolean;
-	}[] = [];
-
-	// Merge duplicate product+variant lines if sent separately
-	const mergedItems = new Map<
-		string,
-		{ productId: string; variantId: string | null; quantity: number }
-	>();
-	for (const item of payload.items) {
-		const key = `${item.productId}:${item.variantId ?? "base"}`;
-		const existing = mergedItems.get(key);
-		if (existing) {
-			existing.quantity += item.quantity;
-		} else {
-			mergedItems.set(key, {
-				productId: item.productId,
-				variantId: item.variantId ?? null,
-				quantity: item.quantity,
-			});
-		}
-	}
-
-	for (const item of mergedItems.values()) {
-		const product = productMap.get(item.productId);
-		if (!product) {
-			throw new AppError(
-				httpStatus.BAD_REQUEST,
-				"একটি নির্বাচিত পণ্য বর্তমানে পাওয়া যাচ্ছে না",
-			);
-		}
-
-		const effectiveStatus = computeEffectiveAvailabilityStatus(product, now);
-		if (effectiveStatus === AvailabilityStatus.COMING_SOON) {
-			throw new AppError(
-				httpStatus.BAD_REQUEST,
-				`${product.nameBn} এখনও অর্ডার নেওয়া শুরু হয়নি (শীঘ্রই আসছে)`,
-				"",
-				"PRODUCT_COMING_SOON",
-			);
-		}
-		if (effectiveStatus === AvailabilityStatus.OUT_OF_SEASON) {
-			throw new AppError(
-				httpStatus.BAD_REQUEST,
-				`${product.nameBn} এর মৌসুম শেষ হয়েছে`,
-				"",
-				"PRODUCT_OUT_OF_SEASON",
-			);
-		}
-
-		if (effectiveStatus === AvailabilityStatus.PRE_ORDER) {
-			hasPreOrderItems = true;
-			if (product.expectedDeliveryFrom) {
-				expectedFromTimestamps.push(product.expectedDeliveryFrom.getTime());
-			}
-			if (product.expectedDeliveryTo) {
-				expectedToTimestamps.push(product.expectedDeliveryTo.getTime());
-			}
-		} else {
-			hasAvailableItems = true;
-		}
-
-		let unitPrice = product.salePrice ?? product.basePrice;
-		let variantName: string | null = null;
-		let availableStock = product.stock;
-
-		if (item.variantId) {
-			const variant = product.variants.find((v) => v.id === item.variantId);
-			if (!variant) {
-				throw new AppError(
-					httpStatus.BAD_REQUEST,
-					`${product.nameBn} এর নির্বাচিত ধরনটি পাওয়া যাচ্ছে না`,
-				);
-			}
-			unitPrice = variant.salePrice ?? variant.price;
-			variantName = variant.nameBn;
-			availableStock = variant.stock;
-		} else if (product.variants.length > 0) {
-			throw new AppError(
-				httpStatus.BAD_REQUEST,
-				`${product.nameBn} এর একটি ধরন/ওজন নির্বাচন করুন`,
-			);
-		}
-
-		const offerResult = calculateLineOffer(
-			product.offers,
-			item.variantId,
-			item.quantity,
-		);
-		const totalUnitsNeeded = item.quantity + offerResult.freeQuantity;
-
-		if (effectiveStatus === AvailabilityStatus.PRE_ORDER) {
-			if (
-				product.preOrderRemaining !== null &&
-				product.preOrderRemaining < totalUnitsNeeded
-			) {
-				throw new AppError(
-					httpStatus.BAD_REQUEST,
-					`${product.nameBn}${variantName ? ` (${variantName})` : ""} এর প্রি-অর্ডার সীমা অতিক্রম করেছে (বাকি: ${product.preOrderRemaining})`,
-					"",
-					"PREORDER_LIMIT_EXCEEDED",
-				);
-			}
-		} else if (availableStock < totalUnitsNeeded) {
-			throw new AppError(
-				httpStatus.BAD_REQUEST,
-				`${product.nameBn}${variantName ? ` (${variantName})` : ""} এর পর্যাপ্ত স্টক নেই (মজুদ: ${availableStock})`,
-			);
-		}
-
-		const lineTotal = unitPrice * item.quantity;
-		subtotal += lineTotal;
-
-		orderItemsData.push({
-			productId: product.id,
-			variantId: item.variantId,
-			productNameBn: product.nameBn,
-			productNameEn: product.nameEn,
-			variantName,
-			imageUrl: product.images[0]?.url ?? null,
-			unitLabel: variantName || product.unitType,
-			unitPrice,
-			quantity: item.quantity,
-			freeQuantity: offerResult.freeQuantity,
-			lineTotal,
-			offerTitle: offerResult.offerTitle,
-			availabilityStatus: effectiveStatus,
-			preOrderHasLimit: product.preOrderRemaining !== null,
-		});
-	}
-
-	if (hasPreOrderItems && hasAvailableItems) {
-		throw new AppError(
-			httpStatus.BAD_REQUEST,
-			"প্রি-অর্ডার এবং সাধারণ পণ্য একসাথে অর্ডার করা যাবে না। অনুগ্রহ করে আলাদাভাবে অর্ডার করুন।",
-			"",
-			"MIXED_PREORDER_CART",
-		);
-	}
-
-	const orderIsPreOrder = hasPreOrderItems && !hasAvailableItems;
-	const orderExpectedDeliveryFrom =
-		orderIsPreOrder && expectedFromTimestamps.length > 0
-			? new Date(Math.min(...expectedFromTimestamps))
-			: null;
-	const orderExpectedDeliveryTo =
-		orderIsPreOrder && expectedToTimestamps.length > 0
-			? new Date(Math.max(...expectedToTimestamps))
-			: null;
-
-	// 3. Apply coupon if provided
-	let discount = 0;
-	let couponId: string | null = null;
-	let couponCode: string | null = null;
-	let couponUsageLimit: number | null = null;
-
-	if (payload.couponCode) {
-		const coupon = await prisma.coupon.findUnique({
-			where: { code: payload.couponCode },
-		});
-		if (!coupon) {
-			throw new AppError(httpStatus.BAD_REQUEST, "সঠিক কুপন কোড দিন");
-		}
-		const couponResult = CouponServices.computeCouponDiscount(coupon, subtotal);
-		discount = couponResult.discount;
-		couponId = couponResult.couponId;
-		couponCode = couponResult.code;
-		couponUsageLimit = coupon.usageLimit;
-	}
-
-	// 4. Calculate delivery charge from district
-	const deliveryInfo = await DeliveryServices.calculateDeliveryCharge(
-		district.id,
-		subtotal,
-	);
-	const deliveryCharge = deliveryInfo.charge;
-	const grandTotal = Math.max(0, subtotal - discount + deliveryCharge);
-
-	// 5. Prepare payment via provider interface
-	const paymentProvider = getPaymentProvider(payload.paymentMethod);
-	const paymentPrep = await paymentProvider.preparePayment({
-		orderId: "pending",
-		orderNumber: "pending",
-		amount: grandTotal,
-		senderNumber: payload.bkashSenderNumber,
-		trxId: payload.bkashTrxId,
-	});
-
-	// 6. Execute transactional order creation + stock deduction
+async function executeOrderCreationTransaction(
+	pricing: IComputedOrderPricing,
+	paymentPrep: IPreparedOrderPayment,
+	meta: IOrderCreationMeta,
+) {
 	const year = new Date().getFullYear();
 
-	const createdOrder = await prisma.$transaction(async (tx) => {
+	return prisma.$transaction(async (tx) => {
 		const txNow = new Date();
 		// Atomic stock / pre-order remaining deduction
-		for (const item of orderItemsData) {
+		for (const item of pricing.items) {
 			const totalUnits = item.quantity + item.freeQuantity;
 			if (item.availabilityStatus === AvailabilityStatus.PRE_ORDER) {
 				if (item.preOrderHasLimit) {
@@ -352,12 +159,15 @@ const createOrder = async (
 			}
 		}
 
-		if (couponId) {
+		if (pricing.couponId) {
 			const updatedCoupon = await tx.coupon.updateMany({
 				where:
-					couponUsageLimit !== null
-						? { id: couponId, usedCount: { lt: couponUsageLimit } }
-						: { id: couponId },
+					pricing.couponUsageLimit !== null
+						? {
+								id: pricing.couponId,
+								usedCount: { lt: pricing.couponUsageLimit },
+							}
+						: { id: pricing.couponId },
 				data: { usedCount: { increment: 1 } },
 			});
 			if (updatedCoupon.count === 0) {
@@ -379,30 +189,33 @@ const createOrder = async (
 		return tx.order.create({
 			data: {
 				orderNumber,
-				customerName: payload.customerName,
-				phone: payload.phone,
-				email: payload.email || null,
-				address: payload.address,
-				deliveryNote: payload.deliveryNote,
-				districtId: district.id,
-				thanaId: thana.id,
-				districtName: district.nameBn,
-				thanaName: thana.nameBn,
-				subtotal,
-				discount,
-				couponCode,
-				couponId,
-				deliveryCharge,
-				grandTotal,
+				customerName: meta.customerName,
+				phone: meta.phone,
+				email: meta.email,
+				address: meta.address,
+				deliveryNote: meta.deliveryNote,
+				districtId: pricing.district.id,
+				thanaId: pricing.thana.id,
+				districtName: pricing.district.nameBn,
+				thanaName: pricing.thana.nameBn,
+				subtotal: pricing.subtotal,
+				discount: pricing.discount,
+				couponCode: pricing.couponCode,
+				couponId: pricing.couponId,
+				deliveryCharge: pricing.deliveryCharge,
+				grandTotal: pricing.grandTotal,
 				paymentMethod: paymentPrep.method,
 				paymentStatus: paymentPrep.status,
-				orderStatus: OrderStatus.PENDING,
-				isPreOrder: orderIsPreOrder,
-				expectedDeliveryFrom: orderExpectedDeliveryFrom,
-				expectedDeliveryTo: orderExpectedDeliveryTo,
-				ipAddress,
+				orderStatus: meta.orderStatus,
+				orderSource: meta.orderSource,
+				createdByAdminId: meta.createdByAdminId ?? null,
+				adminNote: meta.adminNote ?? null,
+				isPreOrder: pricing.isPreOrder,
+				expectedDeliveryFrom: pricing.expectedDeliveryFrom,
+				expectedDeliveryTo: pricing.expectedDeliveryTo,
+				ipAddress: meta.ipAddress,
 				items: {
-					create: orderItemsData.map(
+					create: pricing.items.map(
 						({ preOrderHasLimit: _omit, ...itemRow }) => itemRow,
 					),
 				},
@@ -412,19 +225,18 @@ const createOrder = async (
 						provider: paymentPrep.provider,
 						status: paymentPrep.status,
 						amount: paymentPrep.amount,
-						senderNumber: paymentPrep.senderNumber,
-						trxId: paymentPrep.trxId,
+						senderNumber: paymentPrep.senderNumber ?? null,
+						trxId: paymentPrep.trxId ?? null,
+						verifiedAt: paymentPrep.verifiedAt ?? null,
+						verifiedBy: paymentPrep.verifiedBy ?? null,
 					},
 				},
 				statusHistory: {
 					create: {
-						orderStatus: OrderStatus.PENDING,
+						orderStatus: meta.orderStatus,
 						paymentStatus: paymentPrep.status,
-						note:
-							paymentPrep.method === PaymentMethod.BKASH
-								? "অর্ডার তৈরি হয়েছে (বিকাশ পেমেন্ট ভেরিফিকেশনের জন্য অপেক্ষমাণ)"
-								: "অর্ডার তৈরি হয়েছে (ক্যাশ অন ডেলিভারি)",
-						changedBy: "Customer",
+						note: meta.historyNote,
+						changedBy: meta.historyChangedBy,
 					},
 				},
 			},
@@ -435,8 +247,50 @@ const createOrder = async (
 			},
 		});
 	});
+}
 
-	// Run WhatsApp alert, Meta CAPI Purchase & abandoned-cart recovery in parallel after DB commit
+const createOrder = async (
+	payload: ICreateOrderPayload,
+	ipAddress?: string,
+	reqMeta: IRequestMetaContext = {},
+) => {
+	const pricing = await computeOrderPricing({
+		districtId: payload.districtId,
+		thanaId: payload.thanaId,
+		items: payload.items,
+		couponCode: payload.couponCode,
+	});
+
+	const paymentProvider = getPaymentProvider(payload.paymentMethod);
+	const paymentPrep = await paymentProvider.preparePayment({
+		orderId: "pending",
+		orderNumber: "pending",
+		amount: pricing.grandTotal,
+		senderNumber: payload.bkashSenderNumber,
+		trxId: payload.bkashTrxId,
+	});
+
+	const createdOrder = await executeOrderCreationTransaction(
+		pricing,
+		paymentPrep,
+		{
+			customerName: payload.customerName,
+			phone: payload.phone,
+			email: payload.email || null,
+			address: payload.address,
+			deliveryNote: payload.deliveryNote,
+			orderStatus: OrderStatus.PENDING,
+			orderSource: OrderSource.WEBSITE,
+			ipAddress,
+			historyNote:
+				paymentPrep.method === PaymentMethod.BKASH
+					? "অর্ডার তৈরি হয়েছে (বিকাশ পেমেন্ট ভেরিফিকেশনের জন্য অপেক্ষমাণ)"
+					: "অর্ডার তৈরি হয়েছে (ক্যাশ অন ডেলিভারি)",
+			historyChangedBy: "Customer",
+		},
+	);
+
+	// Run WhatsApp/Telegram alert, Meta CAPI Purchase & abandoned-cart recovery in parallel after DB commit
 	await Promise.allSettled([
 		NotificationServices.notifyNewOrder(createdOrder),
 		TrackingServices.trackServerPurchase(
@@ -448,6 +302,162 @@ const createOrder = async (
 			orderId: createdOrder.id,
 			phone: createdOrder.phone,
 			clientToken: payload.abandonedCartToken,
+		}),
+	]);
+
+	return createdOrder;
+};
+
+const previewManualOrder = async (payload: IManualOrderPreviewPayload) => {
+	const pricing = await computeOrderPricing({
+		districtId: payload.districtId,
+		thanaId: payload.thanaId,
+		items: payload.items,
+		couponCode: payload.couponCode,
+		deliveryChargeOverride: payload.deliveryChargeOverride,
+	});
+
+	return {
+		items: pricing.items.map(({ preOrderHasLimit: _omit, ...item }) => item),
+		subtotal: pricing.subtotal,
+		discount: pricing.discount,
+		couponCode: pricing.couponCode,
+		calculatedDeliveryCharge: pricing.calculatedDeliveryCharge,
+		isFreeDeliveryApplied: pricing.isFreeDeliveryApplied,
+		deliveryCharge: pricing.deliveryCharge,
+		deliveryChargeOverridden: pricing.deliveryChargeOverridden,
+		grandTotal: pricing.grandTotal,
+		isPreOrder: pricing.isPreOrder,
+		expectedDeliveryFrom: pricing.expectedDeliveryFrom,
+		expectedDeliveryTo: pricing.expectedDeliveryTo,
+	};
+};
+
+async function prepareManualOrderPayment(
+	payload: ICreateManualOrderPayload,
+	grandTotal: number,
+	adminUser: RequestUser,
+): Promise<IPreparedOrderPayment> {
+	const now = new Date();
+	if (payload.paymentMethod === PaymentMethod.COD) {
+		const status = payload.paymentStatus ?? PaymentStatus.UNPAID;
+		return {
+			method: PaymentMethod.COD,
+			provider: "COD",
+			status,
+			amount: grandTotal,
+			...(status === PaymentStatus.PAID && {
+				verifiedAt: now,
+				verifiedBy: adminUser.name,
+			}),
+		};
+	}
+
+	let senderNumber: string | null = null;
+	if (payload.bkashSenderNumber?.trim()) {
+		const normalizedSender = normalizeBdPhone(payload.bkashSenderNumber.trim());
+		if (!BD_PHONE_REGEX.test(normalizedSender)) {
+			throw new AppError(
+				httpStatus.BAD_REQUEST,
+				"সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01XXXXXXXXX)",
+			);
+		}
+		senderNumber = normalizedSender;
+	}
+
+	let trxId: string | null = null;
+	if (payload.bkashTrxId?.trim()) {
+		const cleanedTrx = payload.bkashTrxId.trim().toUpperCase();
+		if (!BKASH_TRX_REGEX.test(cleanedTrx)) {
+			throw new AppError(
+				httpStatus.BAD_REQUEST,
+				"সঠিক বিকাশ TrxID দিন (৮-১২ অক্ষরের ইংরেজি অক্ষর ও সংখ্যা)",
+			);
+		}
+		const duplicate = await prisma.payment.findUnique({
+			where: { trxId: cleanedTrx },
+			select: { id: true },
+		});
+		if (duplicate) {
+			throw new AppError(
+				httpStatus.CONFLICT,
+				"এই TrxID ইতিমধ্যেই আরেকটি অর্ডারে ব্যবহৃত হয়েছে",
+			);
+		}
+		trxId = cleanedTrx;
+	}
+
+	const status = payload.paymentStatus ?? PaymentStatus.PENDING_VERIFICATION;
+	return {
+		method: PaymentMethod.BKASH,
+		provider: "MANUAL_BKASH",
+		status,
+		amount: grandTotal,
+		senderNumber,
+		trxId,
+		...(status === PaymentStatus.PAID && {
+			verifiedAt: now,
+			verifiedBy: adminUser.name,
+		}),
+	};
+}
+
+const createManualOrder = async (
+	payload: ICreateManualOrderPayload,
+	adminUser: RequestUser,
+	ipAddress?: string,
+) => {
+	const pricing = await computeOrderPricing({
+		districtId: payload.districtId,
+		thanaId: payload.thanaId,
+		items: payload.items,
+		couponCode: payload.couponCode,
+		deliveryChargeOverride: payload.deliveryChargeOverride,
+	});
+
+	const paymentPrep = await prepareManualOrderPayment(
+		payload,
+		pricing.grandTotal,
+		adminUser,
+	);
+
+	const sourceLabel =
+		MANUAL_ORDER_SOURCE_LABELS_BN[payload.orderSource] || payload.orderSource;
+	const overrideDetail = pricing.deliveryChargeOverridden
+		? ` | ডেলিভারি চার্জ পরিবর্তন: ৳${pricing.calculatedDeliveryCharge} → ৳${pricing.deliveryCharge} (${payload.deliveryOverrideReason?.trim()})`
+		: "";
+	const historyNote = `ম্যানুয়াল অর্ডার তৈরি হয়েছে (${sourceLabel})${overrideDetail}`;
+
+	const initialStatus =
+		payload.orderStatus === OrderStatus.PENDING
+			? OrderStatus.PENDING
+			: OrderStatus.CONFIRMED;
+
+	const createdOrder = await executeOrderCreationTransaction(
+		pricing,
+		paymentPrep,
+		{
+			customerName: payload.customerName,
+			phone: payload.phone,
+			email: payload.email || null,
+			address: payload.address,
+			deliveryNote: payload.deliveryNote,
+			orderStatus: initialStatus,
+			orderSource: payload.orderSource,
+			createdByAdminId: adminUser.userId,
+			adminNote: payload.adminNote?.trim() || null,
+			ipAddress,
+			historyNote,
+			historyChangedBy: adminUser.name,
+		},
+	);
+
+	// Intentionally skip Meta CAPI Purchase for off-site manual orders (no browser consent / event_id).
+	await Promise.allSettled([
+		NotificationServices.notifyNewOrder(createdOrder),
+		AbandonedCartServices.markRecoveredForOrder({
+			orderId: createdOrder.id,
+			phone: createdOrder.phone,
 		}),
 	]);
 
@@ -488,6 +498,11 @@ const toPublicTrackedOrder = (order: {
 	isPreOrder: boolean;
 	expectedDeliveryFrom: Date | null;
 	expectedDeliveryTo: Date | null;
+	courierProvider: string | null;
+	trackingCode: string | null;
+	courierStatus: string | null;
+	courierBookedAt: Date | null;
+	courierStatusUpdatedAt: Date | null;
 	createdAt: Date;
 	updatedAt: Date;
 	deliveredAt: Date | null;
@@ -513,30 +528,46 @@ const toPublicTrackedOrder = (order: {
 		note: string | null;
 		createdAt: Date;
 	}[];
-}) => ({
-	id: order.id,
-	orderNumber: order.orderNumber,
-	customerName: maskName(order.customerName),
-	phone: maskPhone(order.phone),
-	districtName: order.districtName,
-	thanaName: order.thanaName,
-	subtotal: order.subtotal,
-	discount: order.discount,
-	deliveryCharge: order.deliveryCharge,
-	grandTotal: order.grandTotal,
-	paymentMethod: order.paymentMethod,
-	paymentStatus: order.paymentStatus,
-	orderStatus: order.orderStatus,
-	isPreOrder: order.isPreOrder,
-	expectedDeliveryFrom: order.expectedDeliveryFrom,
-	expectedDeliveryTo: order.expectedDeliveryTo,
-	deliveredAt: order.deliveredAt,
-	cancelledAt: order.cancelledAt,
-	createdAt: order.createdAt,
-	updatedAt: order.updatedAt,
-	items: order.items,
-	statusHistory: order.statusHistory,
-});
+}) => {
+	const mappedCourier = order.trackingCode
+		? mapSteadfastStatus(order.courierStatus)
+		: null;
+	return {
+		id: order.id,
+		orderNumber: order.orderNumber,
+		customerName: maskName(order.customerName),
+		phone: maskPhone(order.phone),
+		districtName: order.districtName,
+		thanaName: order.thanaName,
+		subtotal: order.subtotal,
+		discount: order.discount,
+		deliveryCharge: order.deliveryCharge,
+		grandTotal: order.grandTotal,
+		paymentMethod: order.paymentMethod,
+		paymentStatus: order.paymentStatus,
+		orderStatus: order.orderStatus,
+		isPreOrder: order.isPreOrder,
+		expectedDeliveryFrom: order.expectedDeliveryFrom,
+		expectedDeliveryTo: order.expectedDeliveryTo,
+		deliveredAt: order.deliveredAt,
+		cancelledAt: order.cancelledAt,
+		createdAt: order.createdAt,
+		updatedAt: order.updatedAt,
+		courier:
+			order.trackingCode && mappedCourier
+				? {
+						provider: order.courierProvider || "STEADFAST",
+						trackingCode: order.trackingCode,
+						stage: mappedCourier.publicStage,
+						statusLabelBn: mappedCourier.publicLabelBn,
+						statusLabelEn: mappedCourier.publicLabelEn,
+						updatedAt: order.courierStatusUpdatedAt ?? order.courierBookedAt,
+					}
+				: null,
+		items: order.items,
+		statusHistory: order.statusHistory,
+	};
+};
 
 const publicOrderSelect = {
 	id: true,
@@ -555,6 +586,11 @@ const publicOrderSelect = {
 	isPreOrder: true,
 	expectedDeliveryFrom: true,
 	expectedDeliveryTo: true,
+	courierProvider: true,
+	trackingCode: true,
+	courierStatus: true,
+	courierBookedAt: true,
+	courierStatusUpdatedAt: true,
 	deliveredAt: true,
 	cancelledAt: true,
 	createdAt: true,
@@ -701,7 +737,11 @@ const AdminOrdersQueryZodSchema = z.object({
 	orderStatus: z.enum(OrderStatus).optional(),
 	paymentStatus: z.enum(PaymentStatus).optional(),
 	paymentMethod: z.enum(PaymentMethod).optional(),
+	orderSource: z.enum(OrderSource).optional(),
 	isPreOrder: z.enum(["true", "false"]).optional(),
+	courierStatus: z.string().trim().max(60).optional(),
+	courierBooked: z.enum(["yes", "no"]).optional(),
+	courierAttention: z.enum(["true", "false"]).optional(),
 	district: z.coerce.number().int().positive().optional(),
 	districtId: z.coerce.number().int().positive().optional(),
 	thana: z.coerce.number().int().positive().optional(),
@@ -733,6 +773,8 @@ const getAllOrdersAdmin = async (rawQuery: IOrderQuery) => {
 			{ orderNumber: { contains: search, mode: "insensitive" } },
 			{ phone: { contains: search, mode: "insensitive" } },
 			{ customerName: { contains: search, mode: "insensitive" } },
+			{ trackingCode: { contains: search, mode: "insensitive" } },
+			{ consignmentId: { contains: search, mode: "insensitive" } },
 		];
 		if (normalizedPhone && normalizedPhone !== search) {
 			orList.push({
@@ -752,10 +794,28 @@ const getAllOrdersAdmin = async (rawQuery: IOrderQuery) => {
 	if (query.paymentMethod) {
 		andConditions.push({ paymentMethod: query.paymentMethod });
 	}
+	if (query.orderSource) {
+		andConditions.push({ orderSource: query.orderSource });
+	}
 	if (query.isPreOrder === "true") {
 		andConditions.push({ isPreOrder: true });
 	} else if (query.isPreOrder === "false") {
 		andConditions.push({ isPreOrder: false });
+	}
+	if (query.courierStatus) {
+		andConditions.push({
+			courierStatus: query.courierStatus.trim().toLowerCase(),
+		});
+	}
+	if (query.courierBooked === "yes") {
+		andConditions.push({ consignmentId: { not: null } });
+	} else if (query.courierBooked === "no") {
+		andConditions.push({ consignmentId: null });
+	}
+	if (query.courierAttention === "true") {
+		andConditions.push({ courierNeedsAttention: true });
+	} else if (query.courierAttention === "false") {
+		andConditions.push({ courierNeedsAttention: false });
 	}
 	const effectiveDistrict = query.district || query.districtId;
 	if (effectiveDistrict) {
@@ -815,8 +875,32 @@ const getAllOrdersAdmin = async (rawQuery: IOrderQuery) => {
 		prisma.order.count({ where }),
 	]);
 
+	// Attach only already-cached fraud risk rows (zero external API calls per row)
+	const uniquePhones = [...new Set(data.map((o) => o.phone))];
+	const fraudRows =
+		uniquePhones.length > 0
+			? await prisma.courierFraudCache.findMany({
+					where: { phone: { in: uniquePhones } },
+					select: {
+						phone: true,
+						riskLevel: true,
+						totalParcels: true,
+						deliveredCount: true,
+						cancelledCount: true,
+						successRate: true,
+						fetchedAt: true,
+					},
+				})
+			: [];
+	const fraudMap = new Map(fraudRows.map((r) => [r.phone, r]));
+
+	const enriched = data.map(({ courierLastRaw: _omitRaw, ...rest }) => ({
+		...rest,
+		customerRisk: fraudMap.get(rest.phone) ?? null,
+	}));
+
 	return {
-		data,
+		data: enriched,
 		meta: {
 			page,
 			limit,
@@ -836,6 +920,7 @@ const getOrderByIdAdmin = async (id: string) => {
 				district: true,
 				thana: true,
 				statusHistory: { orderBy: { createdAt: "asc" } },
+				courierEvents: { orderBy: { createdAt: "desc" }, take: 20 },
 			},
 		}),
 		prisma.siteSetting.findUnique({ where: { id: 1 } }),
@@ -845,9 +930,33 @@ const getOrderByIdAdmin = async (id: string) => {
 		throw new AppError(httpStatus.NOT_FOUND, "Order not found");
 	}
 
+	const cachedRisk = await prisma.courierFraudCache.findUnique({
+		where: { phone: order.phone },
+	});
+	const parsedCachedRisk = cachedRisk
+		? parseSteadfastFraudResponse(cachedRisk.rawResponse)
+		: null;
+
 	return {
-		order,
+		order: {
+			...order,
+			courierLastRaw: truncateJsonSafe(order.courierLastRaw, 4096),
+		},
 		shop: siteSetting,
+		customerRisk: cachedRisk
+			? {
+					phone: cachedRisk.phone,
+					riskLevel: cachedRisk.riskLevel,
+					totalParcels: cachedRisk.totalParcels,
+					deliveredCount: cachedRisk.deliveredCount,
+					cancelledCount: cachedRisk.cancelledCount,
+					successRate: cachedRisk.successRate,
+					scoringDisabled: parsedCachedRisk?.scoringDisabled ?? false,
+					rawResponse: cachedRisk.rawResponse,
+					cached: true,
+					fetchedAt: cachedRisk.fetchedAt.toISOString(),
+				}
+			: null,
 	};
 };
 
@@ -1015,6 +1124,8 @@ const updateOrderPaymentStatus = async (
 
 export const OrderServices = {
 	createOrder,
+	previewManualOrder,
+	createManualOrder,
 	trackOrder,
 	getAllOrdersAdmin,
 	getOrderByIdAdmin,

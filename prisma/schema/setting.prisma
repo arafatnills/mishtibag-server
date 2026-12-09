@@ -36,6 +36,7 @@ model SiteSetting {
   metaTrackingEnabled   Boolean @default(true)
   bannerAutoplayEnabled Boolean @default(true)
   bannerAutoplaySeconds Int     @default(3)
+  courierEnabled        Boolean @default(true)
 
   updatedAt DateTime @updatedAt
 
