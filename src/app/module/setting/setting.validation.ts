@@ -40,6 +40,13 @@ export const UpdateSiteSettingZodSchema = z.object({
 	bannerAutoplaySeconds: optionalInt(z.number().min(2).max(10)),
 	metaTitle: optionalEmptyString(),
 	metaDescription: optionalEmptyString(),
+	notifyAllowOutOfStock: optionalBoolean(),
+	notifyTemplateBn: optionalString(z.string().min(1).max(600)),
+	notifyTemplateEn: optionalString(z.string().min(1).max(600)),
+	giftWrapEnabled: optionalBoolean(),
+	giftWrapFee: optionalInt(z.number().min(0).max(5000)),
+	giftWrapLabelBn: optionalString(z.string().min(1).max(80)),
+	giftWrapLabelEn: optionalString(z.string().min(1).max(80)),
 });
 
 export const SettingValidation = {

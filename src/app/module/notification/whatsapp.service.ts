@@ -87,16 +87,18 @@ const ORDER_SOURCE_LABELS_BN: Record<string, string> = {
 export function buildTextMessageBody(
 	order: IWhatsAppOrderInput,
 	isTest = false,
+	shopName = "মিষ্টিবাগ",
 ): string {
+	const safeShop = shopName.trim() || "মিষ্টিবাগ";
 	const manualLabel =
 		order.orderSource && order.orderSource !== "WEBSITE"
 			? ORDER_SOURCE_LABELS_BN[order.orderSource] || order.orderSource
 			: null;
 	const header = isTest
-		? "[TEST] মিষ্টিব্যাগ নতুন অর্ডার অ্যালার্ট"
+		? `[TEST] ${safeShop} নতুন অর্ডার অ্যালার্ট`
 		: manualLabel
-			? `মিষ্টিব্যাগ — ম্যানুয়াল অর্ডার (${manualLabel})`
-			: "মিষ্টিব্যাগ — নতুন অর্ডার এসেছে!";
+			? `${safeShop} — ম্যানুয়াল অর্ডার (${manualLabel})`
+			: `${safeShop} — নতুন অর্ডার এসেছে!`;
 
 	const itemLines = order.items.map((item) => {
 		const variantPart = item.variantName ? ` (${item.variantName})` : "";
@@ -135,7 +137,28 @@ export function buildTextMessageBody(
 	if (order.discount > 0) {
 		lines.push(`ডিসকাউন্ট: -৳${order.discount}`);
 	}
+	if ((order.loyaltyDiscount ?? 0) > 0) {
+		lines.push(
+			`লয়্যালটি ছাড় (${order.loyaltyPointsRedeemed ?? 0} প.): -৳${order.loyaltyDiscount}`,
+		);
+	}
+	if ((order.referralDiscount ?? 0) > 0) {
+		lines.push(`রেফারেল ছাড়: -৳${order.referralDiscount}`);
+	}
+	if (order.giftWrapSelected && (order.giftWrapFee ?? 0) > 0) {
+		lines.push(`গিফট র‍্যাপ: ৳${order.giftWrapFee}`);
+	}
 	lines.push(`ডেলিভারি চার্জ: ৳${order.deliveryCharge}`);
+	if (order.isGift) {
+		lines.push(
+			`🎁 গিফট প্রাপক: ${order.giftRecipientName || order.customerName} (${order.giftRecipientThanaName || order.thanaName}, ${order.giftRecipientDistrictName || order.districtName})`,
+		);
+	}
+	if (order.preferredDeliveryDate) {
+		lines.push(
+			`🕐 পছন্দের ডেলিভারি: ${order.preferredDeliveryDate}${order.deliverySlotLabel ? ` (${order.deliverySlotLabel})` : ""}`,
+		);
+	}
 	lines.push(`সর্বমোট: ৳${order.grandTotal}`);
 	lines.push(`পেমেন্ট: ${getPaymentMethodLabelBn(order.paymentMethod)}`);
 
@@ -365,7 +388,11 @@ export async function sendWhatsAppAlert(
 							type: "text",
 							text: {
 								preview_url: false,
-								body: buildTextMessageBody(order, options.isTest),
+								body: buildTextMessageBody(
+									order,
+									options.isTest,
+									options.shopName,
+								),
 							},
 						};
 
@@ -466,5 +493,96 @@ export async function sendWhatsAppSimpleTemplate(
 		errorCode: firstSuccess ? undefined : firstError?.errorCode,
 		errorMessage: firstSuccess ? undefined : firstError?.errorMessage,
 		results,
+	};
+}
+
+export async function sendWhatsAppStockNotify(params: {
+	recipientPhone: string;
+	messageText: string;
+	productName: string;
+	productUrl: string;
+	language?: string;
+	templateName?: string;
+	fetchFn?: typeof fetch;
+	timeoutMs?: number;
+}): Promise<{
+	success: boolean;
+	skipped?: boolean;
+	messageId?: string;
+	errorCode?: string;
+	errorMessage?: string;
+}> {
+	const runtime = resolveRuntimeConfig();
+	if (!runtime.accessToken || !runtime.phoneNumberId) {
+		return {
+			success: false,
+			skipped: true,
+			errorCode: "NOT_CONFIGURED",
+			errorMessage: "WhatsApp Cloud API credentials not configured",
+		};
+	}
+
+	const digits = params.recipientPhone.replace(/[^\d]/g, "");
+	const recipient = digits.startsWith("01") ? `88${digits}` : digits;
+	const templateName = (
+		params.templateName ??
+		config.whatsapp.notifyTemplateName ??
+		""
+	).trim();
+	const fetchFn = params.fetchFn ?? fetch;
+	const timeoutMs = params.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+	const body: Record<string, unknown> = templateName
+		? {
+				messaging_product: "whatsapp",
+				recipient_type: "individual",
+				to: recipient,
+				type: "template",
+				template: {
+					name: templateName,
+					language: {
+						code:
+							params.language === "en" ? "en" : runtime.templateLang || "bn",
+					},
+					components: [
+						{
+							type: "body",
+							parameters: [
+								{
+									type: "text",
+									text: sanitizeTemplateParam(params.productName, 120),
+								},
+								{
+									type: "text",
+									text: sanitizeTemplateParam(params.productUrl, 240),
+								},
+							],
+						},
+					],
+				},
+			}
+		: {
+				messaging_product: "whatsapp",
+				recipient_type: "individual",
+				to: recipient,
+				type: "text",
+				text: {
+					preview_url: true,
+					body: params.messageText.slice(0, 1000),
+				},
+			};
+
+	const result = await postToWhatsAppApi(
+		runtime,
+		body,
+		recipient,
+		fetchFn,
+		timeoutMs,
+	);
+	return {
+		success: result.success,
+		messageId: result.messageId,
+		errorCode: result.errorCode,
+		errorMessage: result.errorMessage,
 	};
 }

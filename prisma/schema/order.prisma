@@ -31,6 +31,33 @@ model Order {
   expectedDeliveryFrom DateTime?
   expectedDeliveryTo   DateTime?
 
+  // F4 Gift Order fields (nullable/defaulted for additive migration)
+  isGift                    Boolean @default(false)
+  giftMessage               String?
+  giftHidePrices            Boolean @default(false)
+  giftWrapSelected          Boolean @default(false)
+  giftWrapFee               Int     @default(0)
+  giftRecipientName         String?
+  giftRecipientPhone        String?
+  giftRecipientAddress      String?
+  giftRecipientDistrictId   Int?
+  giftRecipientThanaId      Int?
+  giftRecipientDistrictName String?
+  giftRecipientThanaName    String?
+
+  // F5 Preferred Delivery Date & Slot
+  preferredDeliveryDate String?
+  deliverySlotId        String?
+  deliverySlot          DeliverySlot? @relation(fields: [deliverySlotId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  deliverySlotLabel     String?
+
+  // F6 Loyalty & Referral fields (additive)
+  loyaltyPointsEarned   Int     @default(0)
+  loyaltyPointsRedeemed Int     @default(0)
+  loyaltyDiscount       Int     @default(0)
+  referralCodeUsed      String?
+  referralDiscount      Int     @default(0)
+
   orderSource      OrderSource @default(WEBSITE)
   createdByAdminId String?
   adminNote        String?
@@ -71,12 +98,17 @@ model Order {
   @@index([thanaId])
   @@index([grandTotal])
   @@index([isPreOrder])
+  @@index([isGift])
+  @@index([preferredDeliveryDate])
+  @@index([deliverySlotId])
+  @@index([preferredDeliveryDate, deliverySlotId])
   @@index([orderSource])
   @@index([courierStatus])
   @@index([consignmentId])
   @@index([trackingCode])
   @@index([courierNeedsAttention])
   @@index([createdAt])
+  @@index([orderStatus, createdAt])
   @@map("orders")
 }
 
@@ -88,12 +120,22 @@ model OrderItem {
   productNameEn String
   variantName   String?
   imageUrl      String?
-  unitLabel     String // e.g. "কেজি", "৫ কেজি"
-  unitPrice     Int
-  quantity      Int
+  unitLabel         String // e.g. "কেজি", "৫ কেজি"
+  baseUnitPrice     Int?
+  unitPrice         Int
+  appliedTierMinQty Int?
+  appliedTierLabel  String?
+  quantity          Int
   freeQuantity  Int     @default(0)
   lineTotal          Int
   offerTitle         String?
+  bundleId           String?
+  bundleNameBn       String?
+  bundleNameEn       String?
+  bundleComponents   Json?
+  flashSaleId        String?
+  flashSaleTitle     String?
+  flashSaleDiscount  Int                @default(0)
   availabilityStatus AvailabilityStatus @default(AVAILABLE)
 
   orderId String

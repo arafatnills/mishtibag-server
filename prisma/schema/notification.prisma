@@ -17,3 +17,33 @@ model NotificationLog {
   @@index([orderId, type, channel, status])
   @@map("notification_logs")
 }
+
+model LowStockAlertState {
+  id               String    @id @default(uuid())
+  key              String    @unique
+  productId        String
+  variantId        String?
+  threshold        Int
+  lastAlertedStock Int
+  isArmed          Boolean   @default(true)
+  lastAlertedAt    DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([productId])
+  @@map("low_stock_alert_states")
+}
+
+model ExportLog {
+  id         String   @id @default(uuid())
+  adminId    String
+  exportType String
+  dateFrom   String
+  dateTo     String
+  rowCount   Int
+  createdAt  DateTime @default(now())
+
+  @@index([adminId, createdAt])
+  @@index([createdAt])
+  @@map("export_logs")
+}

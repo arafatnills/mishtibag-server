@@ -4,6 +4,9 @@ import { deleteFromCloudinary, uploadToCloudinary } from "../../lib/cloudinary";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/AppError";
 import { getPagination, slugify } from "../../utils/helpers";
+import { BrandServices } from "../brand/brand.service";
+import { resolveProductAndVariantFlashSales } from "../bundle-flash/bundleFlash.pricing";
+import { checkAndNotifyLowStockForProducts } from "../notification/lowStock.service";
 import {
 	buildAvailabilityWhereCondition,
 	computeEffectiveAvailabilityStatus,
@@ -63,6 +66,66 @@ const computeEffectivePriceAndStock = (
 		effectivePrice: salePrice ?? basePrice,
 		stock,
 	};
+};
+
+const fetchActiveFlashSalesMap = async (
+	productIds: string[],
+	now = new Date(),
+) => {
+	const map = new Map<
+		string,
+		Awaited<ReturnType<typeof prisma.flashSale.findMany>>
+	>();
+	if (productIds.length === 0) return map;
+	const siteConfig = await BrandServices.getPublishedSiteConfig().catch(
+		() => null,
+	);
+	if (!siteConfig?.features.bundlesFlashSales) return map;
+	const sales = await prisma.flashSale
+		.findMany({
+			where: {
+				isActive: true,
+				productId: { in: productIds },
+				startsAt: { lte: now },
+				endsAt: { gte: now },
+			},
+			orderBy: { sortOrder: "asc" },
+		})
+		.catch(() => []);
+	for (const sale of sales) {
+		if (!sale.productId) continue;
+		if (sale.maxQuantity !== null && sale.soldQuantity >= sale.maxQuantity) {
+			continue;
+		}
+		const list = map.get(sale.productId) ?? [];
+		list.push(sale);
+		map.set(sale.productId, list);
+	}
+	return map;
+};
+
+const fetchActivePriceTiersMap = async (productIds: string[]) => {
+	const map = new Map<
+		string,
+		Awaited<ReturnType<typeof prisma.productPriceTier.findMany>>
+	>();
+	if (productIds.length === 0) return map;
+	const siteConfig = await BrandServices.getPublishedSiteConfig().catch(
+		() => null,
+	);
+	if (!siteConfig?.features.bulkPricing) return map;
+	const tiers = await prisma.productPriceTier
+		.findMany({
+			where: { productId: { in: productIds }, isActive: true },
+			orderBy: { minQty: "asc" },
+		})
+		.catch(() => []);
+	for (const tier of tiers) {
+		const list = map.get(tier.productId) ?? [];
+		list.push(tier);
+		map.set(tier.productId, list);
+	}
+	return map;
 };
 
 const syncProductComputedFields = async (productId: string) => {
@@ -195,8 +258,30 @@ const getPublicProducts = async (query: IProductQuery) => {
 		prisma.product.count({ where }),
 	]);
 
+	const publicIds = data.map((p) => p.id);
+	const [tiersMap, flashMap] = await Promise.all([
+		fetchActivePriceTiersMap(publicIds),
+		fetchActiveFlashSalesMap(publicIds, now),
+	]);
+
 	return {
-		data: data.map((product) => toPublicProductDto(product, now)),
+		data: data.map((product) => {
+			const dto = toPublicProductDto(product, now);
+			const { productFlashSale, variantsWithFlash } =
+				resolveProductAndVariantFlashSales({
+					productId: product.id,
+					regularPrice: product.salePrice ?? product.basePrice,
+					variants: dto.variants,
+					sales: flashMap.get(product.id) ?? [],
+					now,
+				});
+			return {
+				...dto,
+				variants: variantsWithFlash,
+				priceTiers: tiersMap.get(product.id) ?? [],
+				flashSale: productFlashSale,
+			};
+		}),
 		meta: {
 			page,
 			limit,
@@ -325,6 +410,22 @@ const getAllProductsAdmin = async (rawQuery: IProductQuery) => {
 		prisma.product.count({ where }),
 	]);
 
+	const productIds = data.map((p) => p.id);
+	const notifyCounts =
+		productIds.length > 0
+			? await prisma.stockNotifyRequest.groupBy({
+					by: ["productId"],
+					where: {
+						productId: { in: productIds },
+						status: "PENDING",
+					},
+					_count: { _all: true },
+				})
+			: [];
+	const notifyCountMap = new Map(
+		notifyCounts.map((item) => [item.productId, item._count._all]),
+	);
+
 	return {
 		data: data.map((product) => ({
 			...product,
@@ -332,6 +433,7 @@ const getAllProductsAdmin = async (rawQuery: IProductQuery) => {
 				product,
 				now,
 			),
+			pendingNotifyCount: notifyCountMap.get(product.id) ?? 0,
 		})),
 		meta: {
 			page,
@@ -364,9 +466,33 @@ const getProductBySlug = async (slug: string) => {
 		take: 4,
 	});
 
+	const allIds = [product.id, ...relatedProducts.map((r) => r.id)];
+	const [tiersMap, flashMap] = await Promise.all([
+		fetchActivePriceTiersMap(allIds),
+		fetchActiveFlashSalesMap(allIds, now),
+	]);
+
+	const enrichProduct = (p: typeof product) => {
+		const dto = toPublicProductDto(p, now);
+		const { productFlashSale, variantsWithFlash } =
+			resolveProductAndVariantFlashSales({
+				productId: p.id,
+				regularPrice: p.salePrice ?? p.basePrice,
+				variants: dto.variants,
+				sales: flashMap.get(p.id) ?? [],
+				now,
+			});
+		return {
+			...dto,
+			variants: variantsWithFlash,
+			priceTiers: tiersMap.get(p.id) ?? [],
+			flashSale: productFlashSale,
+		};
+	};
+
 	return {
-		product: toPublicProductDto(product, now),
-		relatedProducts: relatedProducts.map((p) => toPublicProductDto(p, now)),
+		product: enrichProduct(product),
+		relatedProducts: relatedProducts.map(enrichProduct),
 	};
 };
 
@@ -384,9 +510,16 @@ const getProductByIdAdmin = async (id: string) => {
 		throw new AppError(httpStatus.NOT_FOUND, "Product not found");
 	}
 
+	const pendingNotifyCount = await prisma.stockNotifyRequest.count({
+		where: { productId: id, status: "PENDING" },
+	});
+	const tiersMap = await fetchActivePriceTiersMap([id]);
+
 	return {
 		...product,
 		effectiveAvailabilityStatus: computeEffectiveAvailabilityStatus(product),
+		pendingNotifyCount,
+		priceTiers: tiersMap.get(id) ?? [],
 	};
 };
 
@@ -465,6 +598,7 @@ const createProduct = async (
 					price: v.price,
 					salePrice: v.salePrice ?? null,
 					stock: v.stock,
+					lowStockThreshold: v.lowStockThreshold ?? null,
 					isActive: v.isActive ?? true,
 					sortOrder: v.sortOrder ?? idx,
 				})),
@@ -602,6 +736,7 @@ const updateProduct = async (
 							price: v.price,
 							salePrice: v.salePrice ?? null,
 							stock: v.stock,
+							lowStockThreshold: v.lowStockThreshold ?? null,
 							isActive: v.isActive ?? true,
 							sortOrder: v.sortOrder ?? idx,
 						},
@@ -616,6 +751,7 @@ const updateProduct = async (
 							price: v.price,
 							salePrice: v.salePrice ?? null,
 							stock: v.stock,
+							lowStockThreshold: v.lowStockThreshold ?? null,
 							isActive: v.isActive ?? true,
 							sortOrder: v.sortOrder ?? idx,
 						},
@@ -626,7 +762,18 @@ const updateProduct = async (
 	});
 
 	await syncProductComputedFields(id);
-	return getProductByIdAdmin(id);
+	await checkAndNotifyLowStockForProducts([id]);
+	const updatedProduct = await getProductByIdAdmin(id);
+	const prevEffective = computeEffectiveAvailabilityStatus(existing);
+	const becameAvailableFromUnavailable =
+		(prevEffective === "COMING_SOON" || prevEffective === "OUT_OF_SEASON") &&
+		(updatedProduct.effectiveAvailabilityStatus === "AVAILABLE" ||
+			updatedProduct.effectiveAvailabilityStatus === "PRE_ORDER");
+
+	return {
+		...updatedProduct,
+		becameAvailableFromUnavailable,
+	};
 };
 
 const deleteProduct = async (id: string) => {
@@ -708,12 +855,14 @@ const addVariant = async (productId: string, payload: IVariantInput) => {
 			price: payload.price,
 			salePrice: payload.salePrice ?? null,
 			stock: payload.stock,
+			lowStockThreshold: payload.lowStockThreshold ?? null,
 			isActive: payload.isActive ?? true,
 			sortOrder: payload.sortOrder ?? 0,
 		},
 	});
 
 	await syncProductComputedFields(productId);
+	await checkAndNotifyLowStockForProducts([productId]);
 	return variant;
 };
 
@@ -735,6 +884,7 @@ const updateVariant = async (
 	});
 
 	await syncProductComputedFields(productId);
+	await checkAndNotifyLowStockForProducts([productId]);
 	return updated;
 };
 
@@ -748,6 +898,7 @@ const deleteVariant = async (productId: string, variantId: string) => {
 
 	await prisma.productVariant.delete({ where: { id: variantId } });
 	await syncProductComputedFields(productId);
+	await checkAndNotifyLowStockForProducts([productId]);
 	return null;
 };
 

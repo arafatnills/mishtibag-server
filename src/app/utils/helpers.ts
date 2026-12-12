@@ -137,3 +137,45 @@ export const calculateLineOffer = (
 		offerTitle: matchedOffer.title,
 	};
 };
+
+/**
+ * Shared server-side offer progress helper paired with `calculateLineOffer`.
+ */
+export const calculateOfferProgress = (
+	offers: IOfferLike[],
+	variantId: string | null | undefined,
+	paidQty: number,
+) => {
+	const now = new Date();
+	const activeOffers = offers.filter((o) => isOfferCurrentlyActive(o, now));
+	const matchedOffer =
+		activeOffers.find((o) => variantId && o.variantId === variantId) ??
+		activeOffers.find((o) => o.variantId === null) ??
+		null;
+
+	if (!matchedOffer || matchedOffer.buyQuantity <= 0) {
+		return null;
+	}
+
+	const bundles = Math.floor(paidQty / matchedOffer.buyQuantity);
+	const currentFreeQuantity = bundles * matchedOffer.freeQuantity;
+	const remainder = paidQty % matchedOffer.buyQuantity;
+	const remainingForNext =
+		remainder === 0 && paidQty > 0
+			? matchedOffer.buyQuantity
+			: matchedOffer.buyQuantity - remainder;
+	const progressPct = Math.min(
+		100,
+		Math.round(((paidQty > 0 && remainder === 0 ? matchedOffer.buyQuantity : remainder) / matchedOffer.buyQuantity) * 100),
+	);
+
+	return {
+		offerId: matchedOffer.id,
+		offerTitle: matchedOffer.title,
+		buyQuantity: matchedOffer.buyQuantity,
+		freeQuantity: matchedOffer.freeQuantity,
+		currentFreeQuantity,
+		remainingForNext,
+		progressPct,
+	};
+};

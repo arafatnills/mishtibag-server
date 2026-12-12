@@ -5,6 +5,7 @@ import { nullableString } from "../../utils/zodHelpers";
 export const LoginZodSchema = z.object({
 	email: z.email("Valid email is required").trim().toLowerCase(),
 	password: z.string().min(6, "Password must be at least 6 characters"),
+	totpCode: z.string().trim().optional(),
 });
 
 export const ChangePasswordZodSchema = z.object({

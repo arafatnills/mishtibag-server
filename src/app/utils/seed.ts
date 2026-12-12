@@ -31,10 +31,17 @@ export const seedAdmin = async () => {
 };
 
 export const seedSiteSetting = async () => {
-	await prisma.siteSetting.upsert({
+	const existing = await prisma.siteSetting.findUnique({
 		where: { id: 1 },
-		update: {},
-		create: {
+		select: { id: true },
+	});
+
+	if (existing) {
+		return;
+	}
+
+	await prisma.siteSetting.create({
+		data: {
 			id: 1,
 			shopName: "Mishtibag",
 			tagline: "Pure Goodness, Naturally Yours",

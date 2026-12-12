@@ -10,12 +10,22 @@ import {
 import { prisma } from "../../lib/prisma";
 import type { RequestUser } from "../../middleware/checkAuth";
 import { AppError } from "../../utils/AppError";
-import { BD_PHONE_REGEX, normalizeBdPhone } from "../../utils/helpers";
+import {
+	BD_PHONE_REGEX,
+	formatDhakaDateKey,
+	normalizeBdPhone,
+	normalizePhoneSearch,
+	parseDhakaDateEnd,
+	parseDhakaDateStart,
+} from "../../utils/helpers";
 import { AbandonedCartServices } from "../abandoned-cart/abandonedCart.service";
 import { parseSteadfastFraudResponse } from "../courier/courier.fraud";
 import { truncateJsonSafe } from "../courier/courier.sanitizers";
 import { mapSteadfastStatus } from "../courier/steadfast.mapper";
+import { addDhakaDays } from "../delivery/deliverySlot.helpers";
+import { checkAndNotifyLowStockForProducts } from "../notification/lowStock.service";
 import { NotificationServices } from "../notification/notification.service";
+import { LoyaltyServices } from "../loyalty/loyalty.service";
 import { getPaymentProvider } from "../payment/payment.provider";
 import type { IRequestMetaContext } from "../tracking/tracking.interface";
 import { TrackingServices } from "../tracking/tracking.service";
@@ -30,6 +40,7 @@ import type {
 } from "./order.interface";
 import {
 	computeOrderPricing,
+	type IBundleComponentSnapshot,
 	type IComputedOrderPricing,
 } from "./order.pricing";
 
@@ -69,6 +80,12 @@ interface IOrderCreationMeta {
 	ipAddress?: string;
 	historyNote: string;
 	historyChangedBy: string;
+	isGift?: boolean;
+	giftMessage?: string | null;
+	giftHidePrices?: boolean;
+	giftRecipientName?: string | null;
+	giftRecipientPhone?: string | null;
+	giftRecipientAddress?: string | null;
 }
 
 async function executeOrderCreationTransaction(
@@ -76,13 +93,13 @@ async function executeOrderCreationTransaction(
 	paymentPrep: IPreparedOrderPayment,
 	meta: IOrderCreationMeta,
 ) {
-	const year = new Date().getFullYear();
+	const year = Number(formatDhakaDateKey(new Date()).slice(0, 4));
 
 	return prisma.$transaction(async (tx) => {
 		const txNow = new Date();
-		// Atomic stock / pre-order remaining deduction
-		for (const item of pricing.items) {
-			const totalUnits = item.quantity + item.freeQuantity;
+		// Atomic stock / pre-order remaining deduction (aggregated across products & bundles)
+		for (const item of pricing.stockDeductions) {
+			const totalUnits = item.quantity;
 			if (item.availabilityStatus === AvailabilityStatus.PRE_ORDER) {
 				if (item.preOrderHasLimit) {
 					const updatedPreOrder = await tx.product.updateMany({
@@ -159,6 +176,28 @@ async function executeOrderCreationTransaction(
 			}
 		}
 
+		// Atomic flash-sale quantity cap enforcement
+		for (const fsDed of pricing.flashSaleDeductions) {
+			const updatedRows = await tx.$executeRaw`
+				UPDATE "flash_sales"
+				SET "soldQuantity" = "soldQuantity" + ${fsDed.quantity},
+				    "updatedAt" = ${txNow}
+				WHERE "id" = ${fsDed.flashSaleId}
+				  AND "isActive" = true
+				  AND "startsAt" <= ${txNow}
+				  AND "endsAt" >= ${txNow}
+				  AND ("maxQuantity" IS NULL OR "soldQuantity" + ${fsDed.quantity} <= "maxQuantity")
+			`;
+			if (updatedRows === 0) {
+				throw new AppError(
+					httpStatus.CONFLICT,
+					"ফ্ল্যাশ সেলের নির্ধারিত স্টক সীমা শেষ হয়ে গেছে",
+					"",
+					"FLASH_SALE_CAP_EXCEEDED",
+				);
+			}
+		}
+
 		if (pricing.couponId) {
 			const updatedCoupon = await tx.coupon.updateMany({
 				where:
@@ -178,6 +217,34 @@ async function executeOrderCreationTransaction(
 			}
 		}
 
+		// Race-safe delivery slot capacity check via PostgreSQL advisory lock
+		if (pricing.preferredDeliveryDate && pricing.deliverySlotId) {
+			const lockKey = `${pricing.preferredDeliveryDate}:${pricing.deliverySlotId}`;
+			await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+			if (
+				pricing.deliverySlotMaxCapacity !== null &&
+				pricing.deliverySlotMaxCapacity !== undefined
+			) {
+				const booked = await tx.order.count({
+					where: {
+						preferredDeliveryDate: pricing.preferredDeliveryDate,
+						deliverySlotId: pricing.deliverySlotId,
+						orderStatus: {
+							notIn: [OrderStatus.CANCELLED, OrderStatus.RETURNED],
+						},
+					},
+				});
+				if (booked >= pricing.deliverySlotMaxCapacity) {
+					throw new AppError(
+						httpStatus.CONFLICT,
+						"দুঃখিত, এই তারিখের নির্বাচিত ডেলিভারি স্লটের ধারণক্ষমতা পূর্ণ হয়ে গেছে। অনুগ্রহ করে অন্য স্লট বা তারিখ বেছে নিন।",
+						"",
+						"SLOT_CAPACITY_FULL",
+					);
+				}
+			}
+		}
+
 		const counter = await tx.orderCounter.upsert({
 			where: { year },
 			update: { lastNumber: { increment: 1 } },
@@ -186,7 +253,7 @@ async function executeOrderCreationTransaction(
 
 		const orderNumber = `MB-${year}-${String(counter.lastNumber).padStart(6, "0")}`;
 
-		return tx.order.create({
+		const createdOrder = await tx.order.create({
 			data: {
 				orderNumber,
 				customerName: meta.customerName,
@@ -213,10 +280,37 @@ async function executeOrderCreationTransaction(
 				isPreOrder: pricing.isPreOrder,
 				expectedDeliveryFrom: pricing.expectedDeliveryFrom,
 				expectedDeliveryTo: pricing.expectedDeliveryTo,
+				isGift: pricing.isGift,
+				giftMessage: meta.giftMessage ?? null,
+				giftHidePrices: Boolean(meta.giftHidePrices),
+				giftWrapSelected: pricing.giftWrapSelected,
+				giftWrapFee: pricing.giftWrapFee,
+				giftRecipientName: pricing.isGift
+					? (meta.giftRecipientName ?? null)
+					: null,
+				giftRecipientPhone: pricing.isGift
+					? (meta.giftRecipientPhone ?? null)
+					: null,
+				giftRecipientAddress: pricing.isGift
+					? (meta.giftRecipientAddress ?? null)
+					: null,
+				giftRecipientDistrictId: pricing.giftRecipientDistrict?.id ?? null,
+				giftRecipientThanaId: pricing.giftRecipientThana?.id ?? null,
+				giftRecipientDistrictName:
+					pricing.giftRecipientDistrict?.nameBn ?? null,
+				giftRecipientThanaName: pricing.giftRecipientThana?.nameBn ?? null,
+				preferredDeliveryDate: pricing.preferredDeliveryDate,
+				deliverySlotId: pricing.deliverySlotId,
+				deliverySlotLabel: pricing.deliverySlotLabel,
+				loyaltyPointsRedeemed: pricing.loyaltyPointsRedeemed,
+				loyaltyDiscount: pricing.loyaltyDiscount,
+				referralCodeUsed: pricing.referralCodeUsed,
+				referralDiscount: pricing.referralDiscount,
 				ipAddress: meta.ipAddress,
 				items: {
 					create: pricing.items.map(
-						({ preOrderHasLimit: _omit, ...itemRow }) => itemRow,
+						({ preOrderHasLimit: _omit, nextTier: _omitNext, ...itemRow }) =>
+							itemRow,
 					),
 				},
 				payment: {
@@ -246,7 +340,25 @@ async function executeOrderCreationTransaction(
 				statusHistory: { orderBy: { createdAt: "asc" } },
 			},
 		});
-	});
+
+		if (pricing.loyaltyPointsRedeemed > 0 || pricing.referralCodeUsed) {
+			await LoyaltyServices.reserveLoyaltyAndReferralInTx(tx, {
+				orderId: createdOrder.id,
+				orderNumber: createdOrder.orderNumber,
+				phone: meta.phone,
+				redeemPoints: pricing.loyaltyPointsRedeemed,
+				loyaltyDiscount: pricing.loyaltyDiscount,
+				referralCodeUsed: pricing.referralCodeUsed,
+				referralDiscount: pricing.referralDiscount,
+				referrerAccountId: pricing.referrerAccountId,
+				referrerPhone: pricing.referrerPhone,
+				referrerBonusPoints: pricing.referrerBonusPoints,
+			});
+		}
+
+		return createdOrder;
+	},
+	{ maxWait: 10000, timeout: 25000 });
 }
 
 const createOrder = async (
@@ -259,6 +371,16 @@ const createOrder = async (
 		thanaId: payload.thanaId,
 		items: payload.items,
 		couponCode: payload.couponCode,
+		isGift: payload.isGift,
+		giftWrapSelected: payload.giftWrapSelected,
+		giftRecipientDistrictId: payload.giftRecipientDistrictId,
+		giftRecipientThanaId: payload.giftRecipientThanaId,
+		preferredDeliveryDate: payload.preferredDeliveryDate,
+		deliverySlotId: payload.deliverySlotId,
+		customerPhone: payload.phone,
+		redeemPoints: payload.redeemPoints,
+		loyaltyVerifyOrderNumber: payload.loyaltyVerifyOrderNumber,
+		referralCode: payload.referralCode,
 	});
 
 	const paymentProvider = getPaymentProvider(payload.paymentMethod);
@@ -287,12 +409,20 @@ const createOrder = async (
 					? "অর্ডার তৈরি হয়েছে (বিকাশ পেমেন্ট ভেরিফিকেশনের জন্য অপেক্ষমাণ)"
 					: "অর্ডার তৈরি হয়েছে (ক্যাশ অন ডেলিভারি)",
 			historyChangedBy: "Customer",
+			isGift: payload.isGift,
+			giftMessage: payload.giftMessage,
+			giftHidePrices: payload.giftHidePrices,
+			giftRecipientName: payload.giftRecipientName,
+			giftRecipientPhone: payload.giftRecipientPhone,
+			giftRecipientAddress: payload.giftRecipientAddress,
 		},
 	);
 
-	// Run WhatsApp/Telegram alert, Meta CAPI Purchase & abandoned-cart recovery in parallel after DB commit
+	// Run WhatsApp/Telegram alert, low-stock alert, Meta CAPI Purchase & abandoned-cart recovery in parallel after DB commit
+	const orderedProductIds = pricing.stockDeductions.map((d) => d.productId);
 	await Promise.allSettled([
 		NotificationServices.notifyNewOrder(createdOrder),
+		checkAndNotifyLowStockForProducts(orderedProductIds),
 		TrackingServices.trackServerPurchase(
 			createdOrder,
 			payload.metaTracking,
@@ -315,6 +445,15 @@ const previewManualOrder = async (payload: IManualOrderPreviewPayload) => {
 		items: payload.items,
 		couponCode: payload.couponCode,
 		deliveryChargeOverride: payload.deliveryChargeOverride,
+		isGift: payload.isGift,
+		giftWrapSelected: payload.giftWrapSelected,
+		giftRecipientDistrictId: payload.giftRecipientDistrictId,
+		giftRecipientThanaId: payload.giftRecipientThanaId,
+		skipSlotRequiredCheck: true,
+		customerPhone: payload.customerPhone,
+		redeemPoints: payload.redeemPoints,
+		skipLoyaltyOrderVerify: true,
+		referralCode: payload.referralCode,
 	});
 
 	return {
@@ -322,10 +461,16 @@ const previewManualOrder = async (payload: IManualOrderPreviewPayload) => {
 		subtotal: pricing.subtotal,
 		discount: pricing.discount,
 		couponCode: pricing.couponCode,
+		loyaltyPointsRedeemed: pricing.loyaltyPointsRedeemed,
+		loyaltyDiscount: pricing.loyaltyDiscount,
+		referralCodeUsed: pricing.referralCodeUsed,
+		referralDiscount: pricing.referralDiscount,
 		calculatedDeliveryCharge: pricing.calculatedDeliveryCharge,
 		isFreeDeliveryApplied: pricing.isFreeDeliveryApplied,
 		deliveryCharge: pricing.deliveryCharge,
 		deliveryChargeOverridden: pricing.deliveryChargeOverridden,
+		giftWrapSelected: pricing.giftWrapSelected,
+		giftWrapFee: pricing.giftWrapFee,
 		grandTotal: pricing.grandTotal,
 		isPreOrder: pricing.isPreOrder,
 		expectedDeliveryFrom: pricing.expectedDeliveryFrom,
@@ -413,6 +558,16 @@ const createManualOrder = async (
 		items: payload.items,
 		couponCode: payload.couponCode,
 		deliveryChargeOverride: payload.deliveryChargeOverride,
+		isGift: payload.isGift,
+		giftWrapSelected: payload.giftWrapSelected,
+		giftRecipientDistrictId: payload.giftRecipientDistrictId,
+		giftRecipientThanaId: payload.giftRecipientThanaId,
+		preferredDeliveryDate: payload.preferredDeliveryDate,
+		deliverySlotId: payload.deliverySlotId,
+		customerPhone: payload.phone,
+		redeemPoints: payload.redeemPoints,
+		skipLoyaltyOrderVerify: true,
+		referralCode: payload.referralCode,
 	});
 
 	const paymentPrep = await prepareManualOrderPayment(
@@ -449,12 +604,20 @@ const createManualOrder = async (
 			ipAddress,
 			historyNote,
 			historyChangedBy: adminUser.name,
+			isGift: payload.isGift,
+			giftMessage: payload.giftMessage,
+			giftHidePrices: payload.giftHidePrices,
+			giftRecipientName: payload.giftRecipientName,
+			giftRecipientPhone: payload.giftRecipientPhone,
+			giftRecipientAddress: payload.giftRecipientAddress,
 		},
 	);
 
 	// Intentionally skip Meta CAPI Purchase for off-site manual orders (no browser consent / event_id).
+	const orderedProductIds = pricing.stockDeductions.map((d) => d.productId);
 	await Promise.allSettled([
 		NotificationServices.notifyNewOrder(createdOrder),
+		checkAndNotifyLowStockForProducts(orderedProductIds),
 		AbandonedCartServices.markRecoveredForOrder({
 			orderId: createdOrder.id,
 			phone: createdOrder.phone,
@@ -721,11 +884,6 @@ const trackOrder = async (query: ITrackOrderQuery) => {
 };
 
 import z from "zod";
-import {
-	normalizePhoneSearch,
-	parseDhakaDateEnd,
-	parseDhakaDateStart,
-} from "../../utils/helpers";
 import { parseQuery } from "../../utils/queryValidation";
 
 const AdminOrdersQueryZodSchema = z.object({
@@ -739,6 +897,10 @@ const AdminOrdersQueryZodSchema = z.object({
 	paymentMethod: z.enum(PaymentMethod).optional(),
 	orderSource: z.enum(OrderSource).optional(),
 	isPreOrder: z.enum(["true", "false"]).optional(),
+	isGift: z.enum(["true", "false"]).optional(),
+	preferredDeliveryDate: z.string().trim().optional(),
+	deliverySlotId: z.string().uuid().optional(),
+	tomorrow: z.enum(["true", "false"]).optional(),
 	courierStatus: z.string().trim().max(60).optional(),
 	courierBooked: z.enum(["yes", "no"]).optional(),
 	courierAttention: z.enum(["true", "false"]).optional(),
@@ -801,6 +963,20 @@ const getAllOrdersAdmin = async (rawQuery: IOrderQuery) => {
 		andConditions.push({ isPreOrder: true });
 	} else if (query.isPreOrder === "false") {
 		andConditions.push({ isPreOrder: false });
+	}
+	if (query.isGift === "true") {
+		andConditions.push({ isGift: true });
+	} else if (query.isGift === "false") {
+		andConditions.push({ isGift: false });
+	}
+	if (query.tomorrow === "true") {
+		const tomorrowKey = addDhakaDays(formatDhakaDateKey(new Date()), 1);
+		andConditions.push({ preferredDeliveryDate: tomorrowKey });
+	} else if (query.preferredDeliveryDate) {
+		andConditions.push({ preferredDeliveryDate: query.preferredDeliveryDate });
+	}
+	if (query.deliverySlotId) {
+		andConditions.push({ deliverySlotId: query.deliverySlotId });
 	}
 	if (query.courierStatus) {
 		andConditions.push({
@@ -965,110 +1141,196 @@ const updateOrderStatus = async (
 	payload: IUpdateOrderStatusPayload,
 	adminUser: RequestUser,
 ) => {
-	const order = await prisma.order.findUnique({
-		where: { id },
-		include: { items: true },
-	});
+	const { updated, cancelledProductIds } = await prisma.$transaction(
+		async (tx) => {
+			const order = await tx.order.findUnique({
+				where: { id },
+				include: { items: true },
+			});
 
-	if (!order) {
-		throw new AppError(httpStatus.NOT_FOUND, "Order not found");
-	}
+			if (!order) {
+				throw new AppError(httpStatus.NOT_FOUND, "Order not found");
+			}
 
-	if (order.orderStatus === payload.orderStatus) {
-		throw new AppError(
-			httpStatus.BAD_REQUEST,
-			`Order is already ${payload.orderStatus}`,
-		);
-	}
+			if (order.orderStatus === payload.orderStatus) {
+				throw new AppError(
+					httpStatus.BAD_REQUEST,
+					`Order is already ${payload.orderStatus}`,
+				);
+			}
 
-	const shouldRestoreStock =
-		payload.orderStatus === OrderStatus.CANCELLED &&
-		order.orderStatus !== OrderStatus.CANCELLED &&
-		order.orderStatus !== OrderStatus.RETURNED;
+			const shouldRestoreStock =
+				payload.orderStatus === OrderStatus.CANCELLED &&
+				order.orderStatus !== OrderStatus.CANCELLED &&
+				order.orderStatus !== OrderStatus.RETURNED;
 
-	const updated = await prisma.$transaction(async (tx) => {
-		if (shouldRestoreStock) {
-			for (const item of order.items) {
-				const totalUnits = item.quantity + item.freeQuantity;
-				if (item.availabilityStatus === AvailabilityStatus.PRE_ORDER) {
-					if (item.productId) {
+			// Atomic status transition guard prevents concurrent duplicate stock restoration
+			const transitioned = await tx.order.updateMany({
+				where: {
+					id,
+					orderStatus: order.orderStatus,
+				},
+				data: {
+					orderStatus: payload.orderStatus,
+					...(payload.orderStatus === OrderStatus.DELIVERED && {
+						deliveredAt: new Date(),
+					}),
+					...(payload.orderStatus === OrderStatus.CANCELLED && {
+						cancelledAt: new Date(),
+					}),
+				},
+			});
+
+			if (transitioned.count === 0) {
+				throw new AppError(
+					httpStatus.CONFLICT,
+					"Order status was modified concurrently. Please refresh and try again.",
+				);
+			}
+
+			const restoredProductIdSet = new Set<string>();
+			if (shouldRestoreStock) {
+				const restoreUnitStock = async (
+					productId: string | null | undefined,
+					variantId: string | null | undefined,
+					totalUnits: number,
+					availStatus: AvailabilityStatus,
+				) => {
+					if (availStatus === AvailabilityStatus.PRE_ORDER) {
+						if (productId) {
+							restoredProductIdSet.add(productId);
+							const prod = await tx.product.findUnique({
+								where: { id: productId },
+								select: {
+									preOrderLimit: true,
+									preOrderRemaining: true,
+									soldCount: true,
+								},
+							});
+							if (prod) {
+								const nextSold = Math.max(0, prod.soldCount - totalUnits);
+								let nextRemaining = prod.preOrderRemaining;
+								if (prod.preOrderRemaining !== null) {
+									nextRemaining = prod.preOrderRemaining + totalUnits;
+									if (prod.preOrderLimit !== null) {
+										nextRemaining = Math.min(
+											prod.preOrderLimit,
+											nextRemaining,
+										);
+									}
+								}
+								await tx.product.update({
+									where: { id: productId },
+									data: {
+										soldCount: nextSold,
+										...(prod.preOrderRemaining !== null && {
+											preOrderRemaining: nextRemaining,
+										}),
+									},
+								});
+							}
+						}
+						return;
+					}
+					if (variantId) {
+						await tx.productVariant.updateMany({
+							where: { id: variantId },
+							data: { stock: { increment: totalUnits } },
+						});
+					}
+					if (productId) {
+						restoredProductIdSet.add(productId);
 						const prod = await tx.product.findUnique({
-							where: { id: item.productId },
-							select: {
-								preOrderLimit: true,
-								preOrderRemaining: true,
-								soldCount: true,
-							},
+							where: { id: productId },
+							select: { soldCount: true },
 						});
 						if (prod) {
-							const nextSold = Math.max(0, prod.soldCount - totalUnits);
-							let nextRemaining = prod.preOrderRemaining;
-							if (prod.preOrderRemaining !== null) {
-								nextRemaining = prod.preOrderRemaining + totalUnits;
-								if (prod.preOrderLimit !== null) {
-									nextRemaining = Math.min(prod.preOrderLimit, nextRemaining);
-								}
-							}
 							await tx.product.update({
-								where: { id: item.productId },
+								where: { id: productId },
 								data: {
-									soldCount: nextSold,
-									...(prod.preOrderRemaining !== null && {
-										preOrderRemaining: nextRemaining,
-									}),
+									stock: { increment: totalUnits },
+									soldCount: Math.max(0, prod.soldCount - totalUnits),
 								},
 							});
 						}
 					}
-					continue;
-				}
-				if (item.variantId) {
-					await tx.productVariant.updateMany({
-						where: { id: item.variantId },
-						data: { stock: { increment: totalUnits } },
-					});
-				}
-				if (item.productId) {
-					await tx.product.updateMany({
-						where: { id: item.productId },
-						data: {
-							stock: { increment: totalUnits },
-							soldCount: { decrement: totalUnits },
-						},
-					});
+				};
+
+				for (const item of order.items) {
+					if (Array.isArray(item.bundleComponents)) {
+						for (const comp of item.bundleComponents as unknown as IBundleComponentSnapshot[]) {
+							if (!comp || !comp.productId) continue;
+							await restoreUnitStock(
+								comp.productId,
+								comp.variantId,
+								(comp.quantity || 1) * item.quantity,
+								comp.availabilityStatus ?? item.availabilityStatus,
+							);
+						}
+					} else {
+						await restoreUnitStock(
+							item.productId,
+							item.variantId,
+							item.quantity + item.freeQuantity,
+							item.availabilityStatus,
+						);
+					}
+
+					if (item.flashSaleId) {
+						await tx.$executeRaw`
+							UPDATE "flash_sales"
+							SET "soldQuantity" = GREATEST(0, "soldQuantity" - ${item.quantity})
+							WHERE "id" = ${item.flashSaleId}
+						`;
+					}
 				}
 			}
-		}
 
-		const updatedOrder = await tx.order.update({
-			where: { id },
-			data: {
-				orderStatus: payload.orderStatus,
-				...(payload.orderStatus === OrderStatus.DELIVERED && {
-					deliveredAt: new Date(),
-				}),
-				...(payload.orderStatus === OrderStatus.CANCELLED && {
-					cancelledAt: new Date(),
-				}),
-			},
-			include: {
-				items: true,
-				payment: true,
-				statusHistory: { orderBy: { createdAt: "asc" } },
-			},
-		});
+			await tx.orderStatusHistory.create({
+				data: {
+					orderId: id,
+					orderStatus: payload.orderStatus,
+					note:
+						payload.note || `অর্ডার স্ট্যাটাস আপডেট: ${payload.orderStatus}`,
+					changedBy: adminUser.name,
+				},
+			});
 
-		await tx.orderStatusHistory.create({
-			data: {
-				orderId: id,
-				orderStatus: payload.orderStatus,
-				note: payload.note || `অর্ডার স্ট্যাটাস আপডেট: ${payload.orderStatus}`,
-				changedBy: adminUser.name,
-			},
-		});
+			if (payload.orderStatus === OrderStatus.DELIVERED) {
+				await LoyaltyServices.awardOrderLoyaltyInTx(tx, order);
+			} else if (
+				payload.orderStatus === OrderStatus.CANCELLED ||
+				payload.orderStatus === OrderStatus.RETURNED
+			) {
+				await LoyaltyServices.reverseOrderLoyaltyInTx(tx, order);
+			}
 
-		return updatedOrder;
-	});
+			const updatedOrder = await tx.order.findUniqueOrThrow({
+				where: { id },
+				include: {
+					items: true,
+					payment: true,
+					statusHistory: { orderBy: { createdAt: "asc" } },
+				},
+			});
+
+			const productIdsForLowStock = shouldRestoreStock
+				? [...restoredProductIdSet]
+				: [];
+
+			return {
+				updated: updatedOrder,
+				cancelledProductIds: productIdsForLowStock,
+			};
+		},
+		{ maxWait: 10000, timeout: 25000 },
+	);
+
+	if (cancelledProductIds.length > 0) {
+		await checkAndNotifyLowStockForProducts(cancelledProductIds).catch(
+			() => {},
+		);
+	}
 
 	return updated;
 };

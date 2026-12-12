@@ -1,0 +1,63 @@
+name: Encrypted Neon Database Backup
+
+on:
+  schedule:
+    # 18:30 UTC = 00:30 Asia/Dhaka daily
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Safety Check — Private Repository Only
+        run: |
+          if [ "${{ github.event.repository.private }}" != "true" ]; then
+            echo "ABORTING: Encrypted database backups MUST NOT run on a public repository."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 18 client and age
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates gnupg age
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-18
+
+      - name: Run Encrypted Backup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+          BACKUP_HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
+          BACKUP_HEARTBEAT_TOKEN: ${{ secrets.BACKUP_HEARTBEAT_TOKEN }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_AGE_PUBLIC_KEY" ]; then
+            echo "ERROR: DATABASE_URL and BACKUP_AGE_PUBLIC_KEY secrets must be configured."
+            exit 1
+          fi
+          chmod +x scripts/backup/backup-db.sh
+          ./scripts/backup/backup-db.sh --source github_actions --output-dir ./backups
+
+      - name: Verify no unencrypted dump exists
+        run: |
+          if find ./backups -maxdepth 1 -name '*.dump' | grep -q .; then
+            echo "ERROR: Unencrypted .dump file detected!"
+            exit 1
+          fi
+
+      - name: Upload Encrypted Backup Artifact (30-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-db-backup-${{ github.run_id }}
+          path: |
+            backups/*.dump.age
+            backups/*.sha256
+          retention-days: 30
+          if-no-files-found: error

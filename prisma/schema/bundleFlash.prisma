@@ -1,0 +1,72 @@
+model Bundle {
+  id            String    @id @default(uuid())
+  nameBn        String
+  nameEn        String
+  slug          String    @unique
+  descriptionBn String?
+  descriptionEn String?
+  imageUrl      String?
+  imagePublicId String?
+  bundlePrice   Int
+  isActive      Boolean   @default(true)
+  isFeatured    Boolean   @default(false)
+  sortOrder     Int       @default(0)
+  startsAt      DateTime?
+  endsAt        DateTime?
+
+  items      BundleItem[]
+  flashSales FlashSale[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+  @@index([startsAt, endsAt])
+  @@map("bundles")
+}
+
+model BundleItem {
+  id        String          @id @default(uuid())
+  bundleId  String
+  bundle    Bundle          @relation(fields: [bundleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  productId String
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  quantity  Int             @default(1)
+
+  @@index([bundleId])
+  @@index([productId])
+  @@map("bundle_items")
+}
+
+model FlashSale {
+  id            String            @id @default(uuid())
+  titleBn       String
+  titleEn       String?
+  badgeTextBn   String?
+  badgeTextEn   String?
+  productId     String?
+  product       Product?          @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  variantId     String?
+  variant       ProductVariant?   @relation(fields: [variantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  bundleId      String?
+  bundle        Bundle?           @relation(fields: [bundleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  discountType  FlashDiscountType
+  discountValue Int
+  maxQuantity   Int?
+  soldQuantity  Int               @default(0)
+  startsAt      DateTime
+  endsAt        DateTime
+  isActive      Boolean           @default(true)
+  sortOrder     Int               @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, startsAt, endsAt])
+  @@index([productId, isActive])
+  @@index([variantId, isActive])
+  @@index([bundleId, isActive])
+  @@map("flash_sales")
+}

@@ -12,6 +12,7 @@ import { prisma } from "../../lib/prisma";
 import type { RequestUser } from "../../middleware/checkAuth";
 import { AppError } from "../../utils/AppError";
 import { BD_PHONE_REGEX, normalizeBdPhone } from "../../utils/helpers";
+import { LoyaltyServices } from "../loyalty/loyalty.service";
 import { NotificationServices } from "../notification/notification.service";
 import { parseSteadfastFraudResponse } from "./courier.fraud";
 import type {
@@ -586,6 +587,15 @@ async function applyCourierStatusUpdate(params: {
 					changedBy: "Steadfast",
 				},
 			});
+		}
+
+		if (nextOrderStatus === OrderStatus.DELIVERED) {
+			await LoyaltyServices.awardOrderLoyaltyInTx(tx, nextOrder);
+		} else if (
+			nextOrderStatus === OrderStatus.RETURNED ||
+			nextOrderStatus === OrderStatus.CANCELLED
+		) {
+			await LoyaltyServices.reverseOrderLoyaltyInTx(tx, nextOrder);
 		} else if (shouldMarkCodPaid) {
 			await tx.orderStatusHistory.create({
 				data: {

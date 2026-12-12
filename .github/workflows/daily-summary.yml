@@ -1,0 +1,39 @@
+name: Daily Telegram Summary (Fallback)
+
+# Primary scheduler is Vercel Cron at 15:00 UTC (21:00 Asia/Dhaka) in vercel.json.
+# Keep schedule commented unless Vercel Cron is unavailable to avoid duplicate runs.
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Optional Asia/Dhaka date (YYYY-MM-DD)"
+        required: false
+        type: string
+  # schedule:
+  #   - cron: "0 15 * * *"
+
+jobs:
+  trigger-daily-summary:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Daily Summary Endpoint
+        env:
+          API_BASE_URL: ${{ secrets.MISHTIBAG_API_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          INPUT_DATE: ${{ github.event.inputs.date }}
+        run: |
+          if [ -z "$API_BASE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Missing MISHTIBAG_API_BASE_URL or CRON_SECRET repository secrets."
+            exit 1
+          fi
+          TARGET_URL="${API_BASE_URL%/}/api/v1/cron/daily-summary"
+          if [ -n "$INPUT_DATE" ]; then
+            TARGET_URL="${TARGET_URL}?date=${INPUT_DATE}"
+          fi
+          HTTP_CODE=$(curl -sS -o /tmp/summary-resp.json -w "%{http_code}" \
+            -X POST "$TARGET_URL" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json")
+          echo "HTTP Status: $HTTP_CODE"
+          cat /tmp/summary-resp.json
+          [ "$HTTP_CODE" -ge 200 ] && [ "$HTTP_CODE" -lt 300 ]

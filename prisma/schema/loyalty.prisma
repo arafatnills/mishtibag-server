@@ -1,0 +1,58 @@
+model LoyaltyAccount {
+  id              String   @id @default(uuid())
+  phone           String   @unique
+  referralCode    String   @unique
+  pointsBalance   Int      @default(0)
+  totalEarned     Int      @default(0)
+  totalRedeemed   Int      @default(0)
+  referredByPhone String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  transactions  LoyaltyTransaction[]
+  referralsSent ReferralRecord[]     @relation("ReferrerAccount")
+
+  @@index([pointsBalance])
+  @@map("loyalty_accounts")
+}
+
+model LoyaltyTransaction {
+  id               String         @id @default(uuid())
+  accountId        String
+  account          LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  orderId          String?
+  type             LoyaltyTxType
+  points           Int
+  balanceAfter     Int
+  description      String
+  idempotencyKey   String?        @unique
+  expiresAt        DateTime?
+  createdByAdminId String?
+  reason           String?
+  createdAt        DateTime       @default(now())
+
+  @@index([accountId, createdAt])
+  @@index([orderId])
+  @@index([type])
+  @@map("loyalty_transactions")
+}
+
+model ReferralRecord {
+  id                    String         @id @default(uuid())
+  referrerAccountId     String
+  referrerAccount       LoyaltyAccount @relation("ReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  referredPhone         String         @unique
+  referralCode          String
+  firstOrderId          String?
+  referrerBonusPoints   Int            @default(0)
+  refereeDiscountAmount Int            @default(0)
+  status                ReferralStatus @default(PENDING)
+  completedAt           DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  @@index([referrerAccountId])
+  @@index([status])
+  @@index([firstOrderId])
+  @@map("referral_records")
+}

@@ -6,6 +6,7 @@ import {
 } from "express";
 import { Role } from "../../../generated/prisma/enums";
 import { auth } from "../../middleware/checkAuth";
+import { requireFeature } from "../../middleware/featureGate.middleware";
 import { validateRequest } from "../../middleware/validateRequest";
 import {
 	abandonedCartIpRateLimit,
@@ -27,6 +28,7 @@ function enforceSmallPayload(req: Request, _res: Response, next: NextFunction) {
 }
 
 const publicRouter = Router();
+publicRouter.use(requireFeature("abandonedCart"));
 
 publicRouter.post(
 	"/",
@@ -38,6 +40,7 @@ publicRouter.post(
 );
 
 const adminRouter = Router();
+adminRouter.use(requireFeature("abandonedCart"));
 
 adminRouter.get(
 	"/",

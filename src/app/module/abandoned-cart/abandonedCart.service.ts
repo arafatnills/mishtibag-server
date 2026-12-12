@@ -11,6 +11,8 @@ import {
 	parseDhakaDateStart,
 } from "../../utils/helpers";
 import { parseQuery } from "../../utils/queryValidation";
+import { BrandServices } from "../brand/brand.service";
+import { resolveUnitPriceWithTier } from "../bulk-pricing/bulkPricing.pricing";
 import type {
 	IAbandonedCartItemSnapshot,
 	IBulkDeleteAbandonedCartPayload,
@@ -91,6 +93,28 @@ const upsertAbandonedCart = async (payload: IUpsertAbandonedCartPayload) => {
 	});
 	const productMap = new Map(products.map((p) => [p.id, p]));
 
+	const siteConfig = await BrandServices.getPublishedSiteConfig().catch(
+		() => null,
+	);
+	const offersEnabled = siteConfig?.features.offers ?? true;
+	const bulkPricingEnabled = siteConfig?.features.bulkPricing ?? false;
+
+	const priceTiers =
+		bulkPricingEnabled && productIds.length > 0
+			? await prisma.productPriceTier
+					.findMany({
+						where: { productId: { in: productIds }, isActive: true },
+						orderBy: { minQty: "asc" },
+					})
+					.catch(() => [])
+			: [];
+	const tiersByProduct = new Map<string, typeof priceTiers>();
+	for (const tier of priceTiers) {
+		const list = tiersByProduct.get(tier.productId) ?? [];
+		list.push(tier);
+		tiersByProduct.set(tier.productId, list);
+	}
+
 	let subtotal = 0;
 	const itemSnapshots: IAbandonedCartItemSnapshot[] = [];
 
@@ -103,7 +127,7 @@ const upsertAbandonedCart = async (payload: IUpsertAbandonedCartPayload) => {
 			);
 		}
 
-		let unitPrice = product.salePrice ?? product.basePrice;
+		let baseUnitPrice = product.salePrice ?? product.basePrice;
 		let variantName: string | null = null;
 
 		if (item.variantId) {
@@ -114,7 +138,7 @@ const upsertAbandonedCart = async (payload: IUpsertAbandonedCartPayload) => {
 					"Unknown or inactive product variant in cart",
 				);
 			}
-			unitPrice = variant.salePrice ?? variant.price;
+			baseUnitPrice = variant.salePrice ?? variant.price;
 			variantName = variant.nameBn;
 		} else if (product.variants.length > 0) {
 			throw new AppError(
@@ -123,11 +147,18 @@ const upsertAbandonedCart = async (payload: IUpsertAbandonedCartPayload) => {
 			);
 		}
 
-		const offerRes = calculateLineOffer(
-			product.offers,
-			item.variantId,
-			item.quantity,
-		);
+		const tierResolved = resolveUnitPriceWithTier({
+			baseUnitPrice,
+			variantId: item.variantId,
+			quantity: item.quantity,
+			priceTiers: tiersByProduct.get(product.id) ?? [],
+			enabled: bulkPricingEnabled,
+		});
+		const unitPrice = tierResolved.unitPrice;
+
+		const offerRes = offersEnabled
+			? calculateLineOffer(product.offers, item.variantId, item.quantity)
+			: { freeQuantity: 0, offerTitle: null };
 		const lineTotal = unitPrice * item.quantity;
 		subtotal += lineTotal;
 

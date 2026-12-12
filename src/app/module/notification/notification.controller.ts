@@ -98,6 +98,57 @@ const getTelegramLogs = catchAsync(async (req: Request, res: Response) => {
 	});
 });
 
+const getSummarySettings = catchAsync(async (_req: Request, res: Response) => {
+	res.setHeader("Cache-Control", "no-store");
+	const result = await NotificationServices.getSummarySettings();
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Daily summary settings retrieved successfully",
+		data: result,
+	});
+});
+
+const updateSummarySettings = catchAsync(
+	async (req: Request, res: Response) => {
+		const result = await NotificationServices.updateSummarySettings(req.body);
+		sendResponse(res, {
+			statusCode: httpStatus.OK,
+			success: true,
+			message: "Daily summary settings updated successfully",
+			data: result,
+		});
+	},
+);
+
+const sendSummaryNow = catchAsync(async (req: Request, res: Response) => {
+	const date =
+		typeof req.body?.date === "string" ? req.body.date.trim() : undefined;
+	const result = await NotificationServices.sendDailySummaryNow(date);
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: result.success
+			? "Daily summary sent successfully"
+			: result.errorMessage || "Daily summary could not be sent",
+		data: result,
+	});
+});
+
+const getSummaryLogs = catchAsync(async (req: Request, res: Response) => {
+	res.setHeader("Cache-Control", "no-store");
+	const result = await NotificationServices.getSummaryAndLowStockLogs(
+		req.query,
+	);
+	sendResponse(res, {
+		statusCode: httpStatus.OK,
+		success: true,
+		message: "Summary and low-stock logs retrieved successfully",
+		data: result.data,
+		meta: result.meta,
+	});
+});
+
 export const NotificationController = {
 	getWhatsAppStatus,
 	getWhatsAppLogs,
@@ -107,4 +158,8 @@ export const NotificationController = {
 	getTelegramLogs,
 	updateTelegramSettings,
 	sendTelegramTest,
+	getSummarySettings,
+	updateSummarySettings,
+	sendSummaryNow,
+	getSummaryLogs,
 };

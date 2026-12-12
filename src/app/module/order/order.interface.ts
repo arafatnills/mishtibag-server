@@ -7,7 +7,8 @@ import type {
 import type { IQuery } from "../../interfaces";
 
 export interface ICreateOrderItemInput {
-	productId: string;
+	productId?: string | null;
+	bundleId?: string | null;
 	variantId?: string | null;
 	quantity: number;
 }
@@ -32,6 +33,20 @@ export interface ICreateOrderPayload {
 		consentGiven?: boolean;
 	};
 	items: ICreateOrderItemInput[];
+	isGift?: boolean;
+	giftMessage?: string;
+	giftHidePrices?: boolean;
+	giftWrapSelected?: boolean;
+	giftRecipientName?: string;
+	giftRecipientPhone?: string;
+	giftRecipientAddress?: string;
+	giftRecipientDistrictId?: number;
+	giftRecipientThanaId?: number;
+	preferredDeliveryDate?: string;
+	deliverySlotId?: string;
+	redeemPoints?: number;
+	loyaltyVerifyOrderNumber?: string;
+	referralCode?: string;
 }
 
 export interface IManualOrderPreviewPayload {
@@ -40,6 +55,13 @@ export interface IManualOrderPreviewPayload {
 	couponCode?: string;
 	deliveryChargeOverride?: number | null;
 	items: ICreateOrderItemInput[];
+	isGift?: boolean;
+	giftWrapSelected?: boolean;
+	giftRecipientDistrictId?: number;
+	giftRecipientThanaId?: number;
+	customerPhone?: string;
+	redeemPoints?: number;
+	referralCode?: string;
 }
 
 export interface ICreateManualOrderPayload {
@@ -61,6 +83,19 @@ export interface ICreateManualOrderPayload {
 	deliveryChargeOverride?: number | null;
 	deliveryOverrideReason?: string;
 	items: ICreateOrderItemInput[];
+	isGift?: boolean;
+	giftMessage?: string;
+	giftHidePrices?: boolean;
+	giftWrapSelected?: boolean;
+	giftRecipientName?: string;
+	giftRecipientPhone?: string;
+	giftRecipientAddress?: string;
+	giftRecipientDistrictId?: number;
+	giftRecipientThanaId?: number;
+	preferredDeliveryDate?: string;
+	deliverySlotId?: string;
+	redeemPoints?: number;
+	referralCode?: string;
 }
 
 export interface IOrderQuery extends IQuery {
@@ -70,6 +105,10 @@ export interface IOrderQuery extends IQuery {
 	orderSource?: OrderSource;
 	districtId?: string;
 	isPreOrder?: string;
+	isGift?: string;
+	preferredDeliveryDate?: string;
+	deliverySlotId?: string;
+	tomorrow?: string;
 	courierStatus?: string;
 	courierBooked?: string;
 	courierAttention?: string;

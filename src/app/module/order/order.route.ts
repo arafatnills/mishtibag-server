@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { Role } from "../../../generated/prisma/enums";
 import { auth } from "../../middleware/checkAuth";
+import { requireFeature } from "../../middleware/featureGate.middleware";
 import { validateRequest } from "../../middleware/validateRequest";
 import {
 	adminManualOrderRateLimit,
@@ -12,6 +13,7 @@ import { OrderValidation } from "./order.validation";
 
 const router = Router();
 const adminRouter = Router();
+adminRouter.use(requireFeature("manualOrders"));
 
 // Public routes
 router.post(

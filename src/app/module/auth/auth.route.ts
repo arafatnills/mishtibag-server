@@ -15,20 +15,24 @@ router.post(
 	AuthController.loginUser,
 );
 
-router.get("/me", auth(Role.ADMIN, Role.CUSTOMER), AuthController.getMe);
+router.get(
+	"/me",
+	auth(Role.ADMIN, Role.CUSTOMER, Role.SUPER_ADMIN),
+	AuthController.getMe,
+);
 
 router.post("/refresh-token", AuthController.refreshToken);
 
 router.patch(
 	"/change-password",
-	auth(Role.ADMIN, Role.CUSTOMER),
+	auth(Role.ADMIN, Role.CUSTOMER, Role.SUPER_ADMIN),
 	validateRequest(AuthValidation.ChangePasswordZodSchema),
 	AuthController.changePassword,
 );
 
 router.patch(
 	"/profile",
-	auth(Role.ADMIN, Role.CUSTOMER),
+	auth(Role.ADMIN, Role.CUSTOMER, Role.SUPER_ADMIN),
 	validateRequest(AuthValidation.UpdateProfileZodSchema),
 	AuthController.updateProfile,
 );

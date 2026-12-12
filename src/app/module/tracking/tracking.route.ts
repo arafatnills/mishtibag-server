@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { Role } from "../../../generated/prisma/enums";
 import { auth } from "../../middleware/checkAuth";
+import { requireFeature } from "../../middleware/featureGate.middleware";
 import { validateRequest } from "../../middleware/validateRequest";
 import {
 	metaTestRateLimit,
@@ -10,6 +11,7 @@ import { TrackingController } from "./tracking.controller";
 import { TrackingValidation } from "./tracking.validation";
 
 const publicRouter = Router();
+publicRouter.use(requireFeature("metaTracking"));
 
 publicRouter.post(
 	"/event",
@@ -19,27 +21,30 @@ publicRouter.post(
 );
 
 const adminRouter = Router();
+adminRouter.use(requireFeature("metaTracking"));
 
 adminRouter.get(
 	"/meta/status",
-	auth(Role.ADMIN),
+	auth(Role.ADMIN, Role.SUPER_ADMIN),
 	TrackingController.getMetaStatus,
 );
 
-adminRouter.get("/meta/logs", auth(Role.ADMIN), TrackingController.getMetaLogs);
-
-adminRouter.get("/meta/logs", auth(Role.ADMIN), TrackingController.getMetaLogs);
+adminRouter.get(
+	"/meta/logs",
+	auth(Role.ADMIN, Role.SUPER_ADMIN),
+	TrackingController.getMetaLogs,
+);
 
 adminRouter.patch(
 	"/meta/settings",
-	auth(Role.ADMIN),
+	auth(Role.ADMIN, Role.SUPER_ADMIN),
 	validateRequest(TrackingValidation.UpdateMetaTrackingSettingsZodSchema),
 	TrackingController.updateMetaSettings,
 );
 
 adminRouter.post(
 	"/meta/test",
-	auth(Role.ADMIN),
+	auth(Role.ADMIN, Role.SUPER_ADMIN),
 	metaTestRateLimit,
 	TrackingController.sendMetaTest,
 );

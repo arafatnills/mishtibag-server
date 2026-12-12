@@ -1,6 +1,6 @@
+import httpStatus from "http-status";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/AppError";
-import httpStatus from "http-status";
 import type { IDistrictQuery } from "./location.interface";
 
 const getAllDistricts = async (query: IDistrictQuery) => {

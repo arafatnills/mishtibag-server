@@ -1,11 +1,13 @@
 import bcrypt from "bcryptjs";
 import httpStatus from "http-status";
 import type { JwtPayload, SignOptions } from "jsonwebtoken";
+import { Role } from "../../../generated/prisma/enums";
 import config from "../../config";
 import { prisma } from "../../lib/prisma";
 import type { RequestUser } from "../../middleware/checkAuth";
 import { AppError } from "../../utils/AppError";
 import { jwtUtils } from "../../utils/jwt";
+import { BrandServices } from "../brand/brand.service";
 import type {
 	IChangePasswordPayload,
 	ILoginPayload,
@@ -44,7 +46,7 @@ const loginUser = async (payload: ILoginPayload) => {
 		where: { email: payload.email },
 	});
 
-	if (!user) {
+	if (!user || user.role === Role.SUPER_ADMIN) {
 		throw new AppError(httpStatus.UNAUTHORIZED, "Invalid email or password");
 	}
 
@@ -55,6 +57,16 @@ const loginUser = async (payload: ILoginPayload) => {
 	const isPasswordValid = await bcrypt.compare(payload.password, user.password);
 	if (!isPasswordValid) {
 		throw new AppError(httpStatus.UNAUTHORIZED, "Invalid email or password");
+	}
+
+	if (user.role === Role.CUSTOMER) {
+		const siteStatus = await BrandServices.getSiteStatusFailOpen();
+		if (siteStatus.suspended) {
+			return {
+				siteSuspended: true as const,
+				siteStatus,
+			};
+		}
 	}
 
 	await prisma.user.update({
@@ -114,11 +126,24 @@ const refreshToken = async (token: string) => {
 		where: { id: userId },
 	});
 
-	if (!user || user.status === "BLOCKED") {
+	if (!user || user.status === "BLOCKED" || user.role === Role.SUPER_ADMIN) {
 		throw new AppError(httpStatus.UNAUTHORIZED, "User not authorized");
 	}
 
-	return generateTokens(user);
+	if (user.role === Role.CUSTOMER) {
+		const siteStatus = await BrandServices.getSiteStatusFailOpen();
+		if (siteStatus.suspended) {
+			return {
+				siteSuspended: true as const,
+				siteStatus,
+			};
+		}
+	}
+
+	return {
+		siteSuspended: false as const,
+		...generateTokens(user),
+	};
 };
 
 const changePassword = async (

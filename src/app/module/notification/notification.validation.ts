@@ -1,6 +1,7 @@
 import z from "zod";
 import { normalizeTelegramChatId, normalizeWhatsAppNumber } from "../../config";
-import { optionalBoolean } from "../../utils/zodHelpers";
+import { optionalBoolean, optionalInt } from "../../utils/zodHelpers";
+import { ALL_SUMMARY_SECTIONS } from "./summary.service";
 
 function createNormalizedListSchema(
 	normalizer: (raw: string) => string | null,
@@ -93,7 +94,38 @@ export const UpdateTelegramSettingsZodSchema = z
 		},
 	);
 
+export const UpdateSummarySettingsZodSchema = z
+	.object({
+		dailySummaryEnabled: optionalBoolean(),
+		lowStockAlertsEnabled: optionalBoolean(),
+		defaultLowStockThreshold: optionalInt(z.number().int().min(1).max(1000)),
+		dailySummaryIncludeSections: z
+			.array(z.enum(ALL_SUMMARY_SECTIONS))
+			.min(1)
+			.optional(),
+	})
+	.refine(
+		(data) =>
+			data.dailySummaryEnabled !== undefined ||
+			data.lowStockAlertsEnabled !== undefined ||
+			data.defaultLowStockThreshold !== undefined ||
+			data.dailySummaryIncludeSections !== undefined,
+		{
+			message: "At least one summary setting field must be provided.",
+		},
+	);
+
+export const SendDailySummaryNowZodSchema = z.object({
+	date: z
+		.string()
+		.trim()
+		.regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
+		.optional(),
+});
+
 export const NotificationValidation = {
 	UpdateWhatsAppSettingsZodSchema,
 	UpdateTelegramSettingsZodSchema,
+	UpdateSummarySettingsZodSchema,
+	SendDailySummaryNowZodSchema,
 };

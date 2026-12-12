@@ -104,8 +104,9 @@ async function run() {
 			"/locations/districts?page=1&limit=10",
 		);
 		assert.equal(districtsPaged.status, 200);
-		assert.equal((districtsPaged.json?.data as unknown[]).length <= 10, true);
-		assert.ok(districtsPaged.json?.meta);
+		assert.ok(districtsPaged.json);
+		assert.equal((districtsPaged.json.data as unknown[]).length <= 10, true);
+		assert.ok(districtsPaged.json.meta);
 
 		console.log("2. Testing auth protections (401/403)...");
 		const unauthAdminBanners = await apiFetch("/banners/admin/all");
@@ -235,7 +236,8 @@ async function run() {
 				}),
 			});
 			assert.equal(c1.status, 201);
-			const b1Id = (c1.json?.data as { id: string }).id;
+			assert.ok(c1.json);
+			const b1Id = (c1.json.data as { id: string }).id;
 			createdBannerIds.push(b1Id);
 
 			// Create future scheduled banner (should NOT appear in public GET /banners)
@@ -251,7 +253,8 @@ async function run() {
 				}),
 			});
 			assert.equal(c2.status, 201);
-			const b2Id = (c2.json?.data as { id: string }).id;
+			assert.ok(c2.json);
+			const b2Id = (c2.json.data as { id: string }).id;
 			createdBannerIds.push(b2Id);
 
 			// Create second active banner for reorder test
@@ -266,13 +269,15 @@ async function run() {
 				}),
 			});
 			assert.equal(c3.status, 201);
-			const b3Id = (c3.json?.data as { id: string }).id;
+			assert.ok(c3.json);
+			const b3Id = (c3.json.data as { id: string }).id;
 			createdBannerIds.push(b3Id);
 
 			// Verify public GET /banners includes b1 & b3, excludes b2
 			const pubCheck = await apiFetch("/banners");
+			assert.ok(pubCheck.json);
 			const pubIds = (
-				pubCheck.json?.data as { banners: Array<{ id: string }> }
+				pubCheck.json.data as { banners: Array<{ id: string }> }
 			).banners.map((b) => b.id);
 			assert.ok(pubIds.includes(b1Id), "Active banner 1 should be public");
 			assert.ok(pubIds.includes(b3Id), "Active banner 3 should be public");
@@ -301,8 +306,9 @@ async function run() {
 				body: JSON.stringify({ mobileImageUrl: null }),
 			});
 			assert.equal(p1Clear.status, 200);
+			assert.ok(p1Clear.json);
 			assert.equal(
-				(p1Clear.json?.data as Record<string, unknown>).mobileImageUrl,
+				(p1Clear.json.data as Record<string, unknown>).mobileImageUrl,
 				null,
 			);
 
@@ -319,8 +325,9 @@ async function run() {
 			});
 			assert.equal(reorderRes.status, 200);
 			const reorderedPub = await apiFetch("/banners");
+			assert.ok(reorderedPub.json);
 			const reorderedIds = (
-				reorderedPub.json?.data as { banners: Array<{ id: string }> }
+				reorderedPub.json.data as { banners: Array<{ id: string }> }
 			).banners.map((b) => b.id);
 			assert.ok(
 				reorderedIds.indexOf(b3Id) < reorderedIds.indexOf(b1Id),
@@ -338,8 +345,9 @@ async function run() {
 			});
 			assert.equal(apRes.status, 200);
 			const pubAfterAp = await apiFetch("/banners");
+			assert.ok(pubAfterAp.json);
 			const apData = (
-				pubAfterAp.json?.data as {
+				pubAfterAp.json.data as {
 					autoplay: { enabled: boolean; seconds: number };
 				}
 			).autoplay;

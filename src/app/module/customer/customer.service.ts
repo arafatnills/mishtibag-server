@@ -3,6 +3,7 @@ import z from "zod";
 import type { IQuery } from "../../interfaces";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/AppError";
+import { BrandServices } from "../brand/brand.service";
 import {
 	BD_PHONE_REGEX,
 	normalizeBdPhone,
@@ -185,21 +186,33 @@ const lookupCustomerByPhone = async (rawPhone: string) => {
 		);
 	}
 
-	const latestOrder = await prisma.order.findFirst({
-		where: { phone: normalized },
-		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-		select: {
-			customerName: true,
-			phone: true,
-			email: true,
-			districtId: true,
-			districtName: true,
-			thanaId: true,
-			thanaName: true,
-			address: true,
-			createdAt: true,
-		},
-	});
+	const [latestOrder, siteConfig] = await Promise.all([
+		prisma.order.findFirst({
+			where: { phone: normalized },
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+			select: {
+				customerName: true,
+				phone: true,
+				email: true,
+				districtId: true,
+				districtName: true,
+				thanaId: true,
+				thanaName: true,
+				address: true,
+				createdAt: true,
+			},
+		}),
+		BrandServices.getPublishedSiteConfig().catch(() => null),
+	]);
+
+	const loyaltyAccount = siteConfig?.features.loyaltyReferral
+		? await prisma.loyaltyAccount
+				.findUnique({
+					where: { phone: normalized },
+					select: { pointsBalance: true, referralCode: true },
+				})
+				.catch(() => null)
+		: null;
 
 	if (!latestOrder) {
 		return {
@@ -213,6 +226,7 @@ const lookupCustomerByPhone = async (rawPhone: string) => {
 			thanaName: null,
 			address: null,
 			lastOrderAt: null,
+			loyaltyPointsBalance: loyaltyAccount?.pointsBalance ?? 0,
 		};
 	}
 
@@ -227,6 +241,7 @@ const lookupCustomerByPhone = async (rawPhone: string) => {
 		thanaName: latestOrder.thanaName,
 		address: latestOrder.address,
 		lastOrderAt: latestOrder.createdAt.toISOString(),
+		loyaltyPointsBalance: loyaltyAccount?.pointsBalance ?? 0,
 	};
 };
 

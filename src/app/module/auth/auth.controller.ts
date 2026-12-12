@@ -15,6 +15,18 @@ const getCookieOptions = (maxAgeMs: number): CookieOptions => ({
 
 const loginUser = catchAsync(async (req: Request, res: Response) => {
 	const result = await AuthServices.loginUser(req.body);
+	if ("siteSuspended" in result && result.siteSuspended) {
+		res.status(httpStatus.SERVICE_UNAVAILABLE).json({
+			success: false,
+			code: "SITE_SUSPENDED",
+			errorCode: "SITE_SUSPENDED",
+			title: result.siteStatus.title,
+			titleEn: result.siteStatus.titleEn,
+			message: result.siteStatus.message,
+			messageEn: result.siteStatus.messageEn,
+		});
+		return;
+	}
 	const { accessToken, refreshToken, user } = result;
 
 	res.cookie("accessToken", accessToken, getCookieOptions(1000 * 60 * 60 * 24));
@@ -57,6 +69,18 @@ const refreshToken = catchAsync(async (req: Request, res: Response) => {
 	}
 
 	const result = await AuthServices.refreshToken(token);
+	if (result.siteSuspended) {
+		res.status(httpStatus.SERVICE_UNAVAILABLE).json({
+			success: false,
+			code: "SITE_SUSPENDED",
+			errorCode: "SITE_SUSPENDED",
+			title: result.siteStatus.title,
+			titleEn: result.siteStatus.titleEn,
+			message: result.siteStatus.message,
+			messageEn: result.siteStatus.messageEn,
+		});
+		return;
+	}
 	res.cookie(
 		"accessToken",
 		result.accessToken,
@@ -72,7 +96,10 @@ const refreshToken = catchAsync(async (req: Request, res: Response) => {
 		statusCode: httpStatus.OK,
 		success: true,
 		message: "New tokens generated successfully",
-		data: result,
+		data: {
+			accessToken: result.accessToken,
+			refreshToken: result.refreshToken,
+		},
 	});
 });
 

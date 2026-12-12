@@ -33,10 +33,51 @@ model SiteSetting {
   whatsappExtraNumbers  String  @default("")
   telegramAlertsEnabled Boolean @default(true)
   telegramExtraChatIds  String  @default("")
+  dailySummaryEnabled   Boolean @default(true)
+  dailySummaryIncludeSections Json?
+  lowStockAlertsEnabled Boolean @default(true)
+  defaultLowStockThreshold Int  @default(5)
+  lastDailySummaryDate  String?
+  lastDailySummaryAt    DateTime?
+  lastBackupAt          DateTime?
+  lastBackupStatus      String?
+  lastBackupSizeBytes   Float?
+  lastBackupSource      String?
   metaTrackingEnabled   Boolean @default(true)
   bannerAutoplayEnabled Boolean @default(true)
   bannerAutoplaySeconds Int     @default(3)
   courierEnabled        Boolean @default(true)
+  notifyAllowOutOfStock Boolean @default(false)
+  notifyTemplateBn      String  @default("আসসালামু আলাইকুম! মিষ্টিবাগের \"{productName}\" এখন পাওয়া যাচ্ছে। অর্ডার করতে ভিজিট করুন: {productUrl}")
+  notifyTemplateEn      String  @default("Assalamu Alaikum! \"{productName}\" is now back in stock at Mishtibag. Order here: {productUrl}")
+  fbtLastComputedAt     DateTime?
+  fbtLookbackDays       Int     @default(180)
+  fbtMaxItems           Int     @default(4)
+  qaAutoApprove         Boolean @default(false)
+  qaTelegramAlert       Boolean @default(true)
+  qaBlockedWords        String  @default("")
+  allowFlashSaleWithCoupon Boolean @default(false)
+  allowFlashSaleWithTier   Boolean @default(false)
+  allowFlashSaleWithOffer  Boolean @default(false)
+  allowBundleWithCoupon    Boolean @default(false)
+  giftWrapEnabled          Boolean @default(false)
+  giftWrapFee              Int     @default(50)
+  giftWrapLabelBn          String  @default("গিফট র‍্যাপিং")
+  giftWrapLabelEn          String  @default("Gift Wrapping")
+  deliverySlotRequired     Boolean @default(false)
+  deliveryMinLeadDays      Int     @default(1)
+  deliveryMaxAdvanceDays   Int     @default(14)
+  deliveryCutoffTime       String  @default("18:00")
+  deliveryAllowedWeekdays  String  @default("0,1,2,3,4,5,6")
+  loyaltyEarnBdtPerPoint   Int     @default(100)
+  loyaltyEarnPointsPerUnit Int     @default(1)
+  loyaltyRedeemPointValueBdt Int   @default(1)
+  loyaltyMaxRedeemPct      Int     @default(20)
+  loyaltyMinOrderForRedeem Int     @default(500)
+  loyaltyPointsExpiryDays  Int     @default(365)
+  referralDiscountAmount   Int     @default(50)
+  referralBonusPoints      Int     @default(50)
+  loyaltyAllowWithCoupon   Boolean @default(false)
 
   updatedAt DateTime @updatedAt
 

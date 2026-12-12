@@ -76,6 +76,16 @@ export interface ISteadfastOrderInput {
 	expectedDeliveryFrom?: Date | string | null;
 	expectedDeliveryTo?: Date | string | null;
 	consignmentId?: string | null;
+	isGift?: boolean;
+	giftWrapSelected?: boolean;
+	giftMessage?: string | null;
+	giftRecipientName?: string | null;
+	giftRecipientPhone?: string | null;
+	giftRecipientAddress?: string | null;
+	giftRecipientDistrictName?: string | null;
+	giftRecipientThanaName?: string | null;
+	preferredDeliveryDate?: string | null;
+	deliverySlotLabel?: string | null;
 }
 
 export interface IMappedCourierOutcome {

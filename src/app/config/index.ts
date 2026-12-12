@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import dotenv from "dotenv";
 import path from "path";
 import z from "zod";
@@ -36,6 +37,7 @@ const EnvZodSchema = z.object({
 	WHATSAPP_BUSINESS_ACCOUNT_ID: z.string().default(""),
 	WHATSAPP_ADMIN_NUMBERS: z.string().default(""),
 	WHATSAPP_TEMPLATE_NAME: z.string().default(""),
+	WHATSAPP_NOTIFY_TEMPLATE_NAME: z.string().default(""),
 	WHATSAPP_TEMPLATE_LANG: z.string().default("bn"),
 	WHATSAPP_API_VERSION: z.string().default("v25.0"),
 	META_PIXEL_ID: z.string().default(""),
@@ -86,6 +88,15 @@ const EnvZodSchema = z.object({
 		const num = Number(val);
 		return Number.isNaN(num) ? 15000 : Math.floor(num);
 	}, z.number().int().min(2000).max(60000).default(15000)),
+
+	CRON_SECRET: z.string().default(""),
+	BACKUP_HEARTBEAT_TOKEN: z.string().default(""),
+
+	SUPER_ADMIN_JWT_SECRET: z.string().default(""),
+	SUPER_ADMIN_REFRESH_SECRET: z.string().default(""),
+	SUPER_ADMIN_ENCRYPTION_KEY: z.string().default(""),
+	SUPER_ADMIN_ACCESS_EXPIRES_IN: z.string().default("15m"),
+	SUPER_ADMIN_REFRESH_EXPIRES_IN: z.string().default("4h"),
 });
 
 /**
@@ -203,6 +214,7 @@ export default {
 		businessAccountId: env.WHATSAPP_BUSINESS_ACCOUNT_ID.trim(),
 		adminNumbers: parseWhatsAppAdminNumbers(env.WHATSAPP_ADMIN_NUMBERS),
 		templateName: env.WHATSAPP_TEMPLATE_NAME.trim(),
+		notifyTemplateName: env.WHATSAPP_NOTIFY_TEMPLATE_NAME.trim(),
 		templateLang: env.WHATSAPP_TEMPLATE_LANG.trim() || "bn",
 		apiVersion: env.WHATSAPP_API_VERSION.trim() || "v25.0",
 	},
@@ -230,5 +242,45 @@ export default {
 		secretKey: env.STEADFAST_SECRET_KEY.trim(),
 		webhookToken: env.STEADFAST_WEBHOOK_TOKEN.trim(),
 		timeoutMs: env.STEADFAST_TIMEOUT_MS,
+	},
+
+	cron: {
+		secret: env.CRON_SECRET.trim(),
+	},
+
+	backup: {
+		heartbeatToken: env.BACKUP_HEARTBEAT_TOKEN.trim(),
+	},
+
+	super_admin: {
+		jwt_access_secret:
+			env.SUPER_ADMIN_JWT_SECRET.trim().length >= 16 &&
+			env.SUPER_ADMIN_JWT_SECRET.trim() !== env.JWT_ACCESS_SECRET
+				? env.SUPER_ADMIN_JWT_SECRET.trim()
+				: crypto
+						.createHmac("sha256", env.JWT_ACCESS_SECRET)
+						.update("mishtibag-super-admin-access-v1")
+						.digest("hex"),
+		jwt_refresh_secret:
+			env.SUPER_ADMIN_REFRESH_SECRET.trim().length >= 16 &&
+			env.SUPER_ADMIN_REFRESH_SECRET.trim() !== env.JWT_REFRESH_SECRET
+				? env.SUPER_ADMIN_REFRESH_SECRET.trim()
+				: crypto
+						.createHmac(
+							"sha256",
+							`${env.JWT_REFRESH_SECRET}:${env.SUPER_ADMIN_JWT_SECRET}`,
+						)
+						.update("mishtibag-super-admin-refresh-v1")
+						.digest("hex"),
+		encryption_key: crypto
+			.createHash("sha256")
+			.update(
+				env.SUPER_ADMIN_ENCRYPTION_KEY.trim() ||
+					`${env.JWT_ACCESS_SECRET}:totp-encryption-v1`,
+				"utf8",
+			)
+			.digest(),
+		access_expires_in: env.SUPER_ADMIN_ACCESS_EXPIRES_IN.trim() || "15m",
+		refresh_expires_in: env.SUPER_ADMIN_REFRESH_EXPIRES_IN.trim() || "4h",
 	},
 };

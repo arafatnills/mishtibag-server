@@ -1,0 +1,72 @@
+model SiteBrand {
+  id                 Int       @id @default(1)
+  version            Int       @default(1)
+  siteEnabled        Boolean   @default(true)
+  suspendedTitle     String    @default("সাইটটি সাময়িকভাবে বন্ধ আছে")
+  suspendedTitleEn   String    @default("Store Temporarily Unavailable")
+  suspendedMessage   String    @default("রক্ষণাবেক্ষণের কাজের জন্য আমাদের স্টোরফ্রন্ট সাময়িকভাবে বন্ধ রাখা হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।")
+  suspendedMessageEn String    @default("Our storefront is temporarily offline for maintenance. Please check back shortly.")
+  suspendedReason    String    @default("")
+  suspendedUpdatedAt DateTime?
+  shopName           String    @default("মিষ্টিবাগ")
+  shopNameEn     String   @default("Mishtibag")
+  tagline        String   @default("প্রকৃতির আসল স্বাদ, সরাসরি আপনার ঘরে")
+  taglineEn      String   @default("Pure Goodness, Naturally Yours")
+  logoUrl        String   @default("/logo.png")
+  logoAlt        String   @default("মিষ্টিবাগ লোগো")
+  logoAltEn      String   @default("Mishtibag Logo")
+  faviconUrl     String   @default("/logo.png")
+  ogImageUrl     String   @default("/logo.png")
+  phone          String   @default("01700000000")
+  whatsappNumber String   @default("8801700000000")
+  email          String   @default("hello@mishtibag.com")
+  address        String   @default("রাজশাহী ও ঢাকা, বাংলাদেশ")
+  addressEn      String   @default("Rajshahi & Dhaka, Bangladesh")
+  facebookUrl    String   @default("https://www.facebook.com/mishtibag")
+  instagramUrl   String   @default("")
+  youtubeUrl     String   @default("")
+  tiktokUrl      String   @default("")
+
+  theme       Json
+  radius      String @default("lg")
+  buttonStyle String @default("solid")
+  headerStyle String @default("white")
+  features    Json
+
+  draftConfig Json?
+  updatedById String?
+  publishedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("site_brands")
+}
+
+model SiteBrandVersion {
+  id             String   @id @default(uuid())
+  version        Int
+  snapshot       Json
+  action         String   @default("PUBLISH")
+  note           String?
+  createdById    String?
+  createdByEmail String?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("site_brand_versions")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorEmail String?
+  actorRole  String
+  action     String
+  resource   String
+  details    Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}

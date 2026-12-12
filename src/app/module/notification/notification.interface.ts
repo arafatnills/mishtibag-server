@@ -23,6 +23,19 @@ export interface IWhatsAppOrderInput {
 	isPreOrder?: boolean;
 	expectedDeliveryFrom?: Date | string | null;
 	expectedDeliveryTo?: Date | string | null;
+	isGift?: boolean;
+	giftWrapSelected?: boolean;
+	giftWrapFee?: number;
+	giftMessage?: string | null;
+	giftRecipientName?: string | null;
+	giftRecipientPhone?: string | null;
+	giftRecipientDistrictName?: string | null;
+	giftRecipientThanaName?: string | null;
+	preferredDeliveryDate?: string | null;
+	deliverySlotLabel?: string | null;
+	loyaltyPointsRedeemed?: number;
+	loyaltyDiscount?: number;
+	referralDiscount?: number;
 	payment?: {
 		trxId?: string | null;
 	} | null;
@@ -44,6 +57,7 @@ export interface IWhatsAppSendOptions {
 	timeoutMs?: number;
 	configOverride?: Partial<IWhatsAppRuntimeConfig>;
 	isTest?: boolean;
+	shopName?: string;
 }
 
 export interface IWhatsAppSingleResult {
@@ -79,6 +93,7 @@ export interface ITelegramSendOptions {
 	timeoutMs?: number;
 	configOverride?: Partial<ITelegramRuntimeConfig>;
 	isTest?: boolean;
+	shopName?: string;
 }
 
 export interface ITelegramSingleResult {

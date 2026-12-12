@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { Role } from "../../../generated/prisma/enums";
 import { auth } from "../../middleware/checkAuth";
+import { requireFeature } from "../../middleware/featureGate.middleware";
 import { validateRequest } from "../../middleware/validateRequest";
 import {
 	courierActionRateLimit,
@@ -12,6 +13,7 @@ import { CourierValidation } from "./courier.validation";
 
 // 1. Mounted on /api/v1/admin/courier (mirrors /admin/notifications & /admin/tracking)
 const courierRouter = Router();
+courierRouter.use(requireFeature("courierPanel"));
 
 courierRouter.get(
 	"/steadfast/status",
@@ -56,6 +58,7 @@ courierRouter.post(
 
 // 2. Mounted on /api/v1/admin/orders
 const courierOrderRouter = Router();
+courierOrderRouter.use(requireFeature("courierPanel"));
 
 courierOrderRouter.post(
 	"/:id/courier/book",
@@ -97,6 +100,7 @@ courierOrderRouter.post(
 
 // 3. Mounted on /api/v1/admin/customers
 const courierCustomerRouter = Router();
+courierCustomerRouter.use(requireFeature("courierPanel"));
 
 courierCustomerRouter.get(
 	"/risk",

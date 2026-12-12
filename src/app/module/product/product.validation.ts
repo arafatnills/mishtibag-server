@@ -22,6 +22,9 @@ export const VariantInputZodSchema = z.object({
 	price: coercedInt(z.number().min(1, "Variant price must be positive")),
 	salePrice: nullableInt(z.number().min(1, "Sale price must be positive")),
 	stock: optionalInt(z.number().min(0, "Stock cannot be negative")).default(0),
+	lowStockThreshold: nullableInt(
+		z.number().int().min(1, "Low stock threshold must be positive"),
+	),
 	isActive: optionalBoolean(),
 	sortOrder: optionalInt(),
 });
@@ -38,6 +41,9 @@ const BaseProductShape = {
 	basePrice: coercedInt(z.number().min(1, "Base price must be at least 1 BDT")),
 	salePrice: nullableInt(z.number().min(1, "Sale price must be positive")),
 	stock: optionalInt(z.number().min(0, "Stock cannot be negative")).default(0),
+	lowStockThreshold: nullableInt(
+		z.number().int().min(1, "Low stock threshold must be positive"),
+	),
 	isActive: optionalBoolean(),
 	isFeatured: optionalBoolean(),
 	sortOrder: optionalInt(),

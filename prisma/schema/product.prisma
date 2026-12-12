@@ -14,7 +14,8 @@ model Product {
   salePrice Int?
 
   // Product level stock. When variants exist this is kept equal to the sum of variant stock.
-  stock Int @default(0)
+  stock             Int  @default(0)
+  lowStockThreshold Int?
 
   // Denormalized for filtering / sorting (lowest selling price across active variants or product price)
   effectivePrice Int @default(0)
@@ -39,9 +40,16 @@ model Product {
   categoryId String
   category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
-  images   ProductImage[]
-  variants ProductVariant[]
-  offers   Offer[]
+  images              ProductImage[]
+  variants            ProductVariant[]
+  offers              Offer[]
+  notifyRequests      StockNotifyRequest[]
+  coPurchasesAsSource ProductCoPurchase[]  @relation("CoPurchaseSource")
+  coPurchasesAsTarget ProductCoPurchase[]  @relation("CoPurchaseTarget")
+  questions           ProductQuestion[]
+  priceTiers          ProductPriceTier[]
+  bundleItems         BundleItem[]
+  flashSales          FlashSale[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -79,16 +87,21 @@ model ProductVariant {
   nameBn    String // e.g. "৫ কেজি", "হিমসাগর"
   nameEn    String?
   sku       String?
-  price     Int
-  salePrice Int?
-  stock     Int     @default(0)
-  isActive  Boolean @default(true)
+  price             Int
+  salePrice         Int?
+  stock             Int     @default(0)
+  lowStockThreshold Int?
+  isActive          Boolean @default(true)
   sortOrder Int     @default(0)
 
   productId String
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
-  offers Offer[]
+  offers         Offer[]
+  notifyRequests StockNotifyRequest[]
+  priceTiers     ProductPriceTier[]
+  bundleItems    BundleItem[]
+  flashSales     FlashSale[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

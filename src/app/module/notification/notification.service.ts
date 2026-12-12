@@ -6,6 +6,7 @@ import config, {
 } from "../../config";
 import { prisma } from "../../lib/prisma";
 import { parseQuery } from "../../utils/queryValidation";
+import { BrandServices } from "../brand/brand.service";
 import type {
 	INotificationOrderInput,
 	ITelegramAlertResult,
@@ -13,6 +14,10 @@ import type {
 	IWhatsAppAlertResult,
 	IWhatsAppSendOptions,
 } from "./notification.interface";
+import {
+	normalizeIncludedSections,
+	sendDailySummaryReport,
+} from "./summary.service";
 import {
 	escapeTelegramHtml,
 	maskChatId,
@@ -229,7 +234,10 @@ const notifyNewOrder = async (
 ): Promise<void> => {
 	let dispatchTimer: ReturnType<typeof setTimeout> | undefined;
 	try {
-		const siteSetting = await getSiteNotificationSettings();
+		const [siteSetting, brandConfig] = await Promise.all([
+			getSiteNotificationSettings(),
+			BrandServices.getPublishedSiteConfig(),
+		]);
 		const adminNumbers = getCombinedAdminNumbers(
 			siteSetting.whatsappExtraNumbers,
 		);
@@ -239,35 +247,41 @@ const notifyNewOrder = async (
 
 		const whatsappPromise = dispatchChannelNewOrder(order, {
 			channel: "WHATSAPP",
-			enabled: siteSetting.whatsappAlertsEnabled,
+			enabled:
+				brandConfig.features.whatsappAlerts &&
+				siteSetting.whatsappAlertsEnabled,
 			isConfigured: Boolean(
 				config.whatsapp.accessToken &&
 					config.whatsapp.phoneNumberId &&
 					adminNumbers.length > 0,
 			),
-			disabledMessage: "WhatsApp alerts are disabled in site settings",
+			disabledMessage: "WhatsApp alerts are disabled",
 			notConfiguredMessage: "WhatsApp environment configuration is incomplete",
 			send: () =>
 				sendWhatsAppAlert(order, {
 					fetchFn: options.whatsappFetchFn ?? options.fetchFn,
 					timeoutMs: options.timeoutMs,
 					configOverride: { adminNumbers },
+					shopName: brandConfig.shopName,
 				}),
 		});
 
 		const telegramPromise = dispatchChannelNewOrder(order, {
 			channel: "TELEGRAM",
-			enabled: siteSetting.telegramAlertsEnabled,
+			enabled:
+				brandConfig.features.telegramAlerts &&
+				siteSetting.telegramAlertsEnabled,
 			isConfigured: Boolean(
 				config.telegram.botToken && telegramChatIds.length > 0,
 			),
-			disabledMessage: "Telegram alerts are disabled in site settings",
+			disabledMessage: "Telegram alerts are disabled",
 			notConfiguredMessage: "Telegram environment configuration is incomplete",
 			send: () =>
 				sendTelegramAlert(order, {
 					fetchFn: options.telegramFetchFn ?? options.fetchFn,
 					timeoutMs: options.timeoutMs,
 					configOverride: { chatIds: telegramChatIds },
+					shopName: brandConfig.shopName,
 				}),
 			sanitizeError: (msg) => scrubSecretToken(msg, config.telegram.botToken),
 		});
@@ -556,6 +570,109 @@ const notifyCourierAttentionTelegram = async (
 	}
 };
 
+const getSummarySettings = async () => {
+	const setting = await prisma.siteSetting.upsert({
+		where: { id: 1 },
+		update: {},
+		create: { id: 1 },
+		select: {
+			dailySummaryEnabled: true,
+			dailySummaryIncludeSections: true,
+			lowStockAlertsEnabled: true,
+			defaultLowStockThreshold: true,
+			lastDailySummaryDate: true,
+			lastDailySummaryAt: true,
+			telegramAlertsEnabled: true,
+			telegramExtraChatIds: true,
+		},
+	});
+	const chatIds = getCombinedTelegramChatIds(setting.telegramExtraChatIds);
+	return {
+		dailySummaryEnabled: setting.dailySummaryEnabled,
+		dailySummaryIncludeSections: normalizeIncludedSections(
+			setting.dailySummaryIncludeSections,
+		),
+		lowStockAlertsEnabled: setting.lowStockAlertsEnabled,
+		defaultLowStockThreshold: setting.defaultLowStockThreshold,
+		lastDailySummaryDate: setting.lastDailySummaryDate,
+		lastDailySummaryAt: setting.lastDailySummaryAt,
+		telegramConfigured: Boolean(config.telegram.botToken && chatIds.length > 0),
+		cronConfigured: Boolean(config.cron.secret),
+	};
+};
+
+const updateSummarySettings = async (payload: {
+	dailySummaryEnabled?: boolean;
+	lowStockAlertsEnabled?: boolean;
+	defaultLowStockThreshold?: number;
+	dailySummaryIncludeSections?: string[];
+}) => {
+	await prisma.siteSetting.upsert({
+		where: { id: 1 },
+		update: {
+			...(payload.dailySummaryEnabled !== undefined && {
+				dailySummaryEnabled: payload.dailySummaryEnabled,
+			}),
+			...(payload.lowStockAlertsEnabled !== undefined && {
+				lowStockAlertsEnabled: payload.lowStockAlertsEnabled,
+			}),
+			...(payload.defaultLowStockThreshold !== undefined && {
+				defaultLowStockThreshold: payload.defaultLowStockThreshold,
+			}),
+			...(payload.dailySummaryIncludeSections !== undefined && {
+				dailySummaryIncludeSections: payload.dailySummaryIncludeSections,
+			}),
+		},
+		create: {
+			id: 1,
+			dailySummaryEnabled: payload.dailySummaryEnabled ?? true,
+			lowStockAlertsEnabled: payload.lowStockAlertsEnabled ?? true,
+			defaultLowStockThreshold: payload.defaultLowStockThreshold ?? 5,
+			...(payload.dailySummaryIncludeSections !== undefined && {
+				dailySummaryIncludeSections: payload.dailySummaryIncludeSections,
+			}),
+		},
+	});
+	return getSummarySettings();
+};
+
+const sendDailySummaryNow = async (date?: string) => {
+	return sendDailySummaryReport({ date, force: true, isCron: false });
+};
+
+const getSummaryAndLowStockLogs = async (rawQuery: unknown = {}) => {
+	const query = parseQuery(NotificationLogsQueryZodSchema, rawQuery);
+	const page = query.page;
+	const limit = query.limit;
+	const skip = (page - 1) * limit;
+
+	const where = {
+		type: { in: ["DAILY_SUMMARY", "LOW_STOCK"] },
+		...(query.status ? { status: query.status } : {}),
+	};
+
+	const [data, total] = await Promise.all([
+		prisma.notificationLog.findMany({
+			where,
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+			skip,
+			take: limit,
+			select: LOG_SELECT,
+		}),
+		prisma.notificationLog.count({ where }),
+	]);
+
+	return {
+		data,
+		meta: {
+			page,
+			limit,
+			total,
+			totalPages: Math.ceil(total / limit),
+		},
+	};
+};
+
 export const NotificationServices = {
 	notifyNewOrder,
 	notifyCourierAttentionTelegram,
@@ -567,4 +684,8 @@ export const NotificationServices = {
 	getTelegramLogs,
 	updateTelegramSettings,
 	sendTelegramTestAlert,
+	getSummarySettings,
+	updateSummarySettings,
+	sendDailySummaryNow,
+	getSummaryAndLowStockLogs,
 };

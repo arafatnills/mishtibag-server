@@ -7,8 +7,15 @@ model User {
   role               Role       @default(ADMIN)
   status             UserStatus @default(ACTIVE)
   needPasswordChange Boolean    @default(false)
-  imageUrl           String     @default("")
-  lastLoginAt        DateTime?
+  imageUrl            String    @default("")
+  twoFactorEnabled    Boolean   @default(false)
+  twoFactorSecret     String?
+  lastUsedTotpStep    Int?
+  recoveryCodeHashes  Json?
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  refreshTokenVersion Int       @default(0)
+  lastLoginAt         DateTime?
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
 

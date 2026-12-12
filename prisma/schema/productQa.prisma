@@ -1,0 +1,21 @@
+model ProductQuestion {
+  id           String    @id @default(uuid())
+  productId    String
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  customerName String
+  phone        String?
+  question     String
+  answer       String?
+  answeredBy   String?
+  answeredAt   DateTime?
+  status       QaStatus  @default(PENDING)
+  isActive     Boolean   @default(true)
+  ipAddress    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([productId, status, isActive, createdAt])
+  @@index([status, answeredAt])
+  @@index([createdAt])
+  @@map("product_questions")
+}

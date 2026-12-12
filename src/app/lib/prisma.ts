@@ -16,11 +16,17 @@ const pool = new Pool({
 	connectionString,
 	connectionTimeoutMillis: 20000,
 	idleTimeoutMillis: 15000,
-	max: 5,
+	max: Number(process.env.PG_POOL_MAX) || 5,
 	keepAlive: true,
 });
 
 const adapter = new PrismaPg(pool);
-const prisma = new PrismaClient({ adapter });
+const prisma = new PrismaClient({
+	adapter,
+	transactionOptions: {
+		maxWait: 10000,
+		timeout: 25000,
+	},
+});
 
 export { prisma };

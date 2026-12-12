@@ -3,6 +3,7 @@ import type { Prisma } from "../../../generated/prisma/client";
 import { deleteFromCloudinary, uploadToCloudinary } from "../../lib/cloudinary";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/AppError";
+import { BrandServices } from "../brand/brand.service";
 import type {
 	IAdminBannerListQuery,
 	IBannerUploadFiles,
@@ -15,6 +16,13 @@ import type {
 const MAX_BANNERS = 10;
 
 const getPublicBanners = async () => {
+	const siteConfig = await BrandServices.getPublishedSiteConfig();
+	if (!siteConfig.features.heroBanners) {
+		return {
+			banners: [],
+			autoplay: { enabled: false, seconds: 3 },
+		};
+	}
 	const now = new Date();
 	const [banners, setting] = await Promise.all([
 		prisma.banner.findMany({

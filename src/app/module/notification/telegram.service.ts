@@ -88,16 +88,18 @@ function buildMessageWithItemLimit(
 	isTest: boolean,
 	itemLimit: number,
 	maxFieldLen: { customer: number; location: number; product: number },
+	shopName = "মিষ্টিবাগ",
 ): string {
+	const safeShop = escapeTelegramHtml(shopName.trim() || "মিষ্টিবাগ", 60);
 	const manualLabel =
 		order.orderSource && order.orderSource !== "WEBSITE"
 			? ORDER_SOURCE_LABELS_BN[order.orderSource] || order.orderSource
 			: null;
 	const header = isTest
-		? "🧪 <b>টেস্ট অর্ডার অ্যালার্ট (Telegram)</b>"
+		? `🧪 <b>${safeShop} — টেস্ট অর্ডার অ্যালার্ট (Telegram)</b>`
 		: manualLabel
-			? `📝 <b>ম্যানুয়াল অর্ডার এসেছে (${escapeTelegramHtml(manualLabel, 30)})!</b>`
-			: "🛒 <b>নতুন অর্ডার এসেছে!</b>";
+			? `📝 <b>${safeShop} — ম্যানুয়াল অর্ডার এসেছে (${escapeTelegramHtml(manualLabel, 30)})!</b>`
+			: `🛒 <b>${safeShop} — নতুন অর্ডার এসেছে!</b>`;
 
 	const orderNum = escapeTelegramHtml(order.orderNumber, 48);
 	const customer = escapeTelegramHtml(order.customerName, maxFieldLen.customer);
@@ -129,9 +131,47 @@ function buildMessageWithItemLimit(
 		...(order.discount > 0
 			? [`ডিসকাউন্ট: -${Math.round(order.discount)} টাকা`]
 			: []),
+		...((order.loyaltyDiscount ?? 0) > 0
+			? [
+					`লয়্যালটি পয়েন্ট ছাড় (${order.loyaltyPointsRedeemed ?? 0} প.): -${Math.round(order.loyaltyDiscount ?? 0)} টাকা`,
+				]
+			: []),
+		...((order.referralDiscount ?? 0) > 0
+			? [`রেফারেল ছাড়: -${Math.round(order.referralDiscount ?? 0)} টাকা`]
+			: []),
+		...(order.giftWrapSelected && (order.giftWrapFee ?? 0) > 0
+			? [`গিফট র‍্যাপ: ${Math.round(order.giftWrapFee ?? 0)} টাকা`]
+			: []),
 		`ডেলিভারি চার্জ: ${Math.round(order.deliveryCharge)} টাকা`,
 		`<b>সর্বমোট: ${Math.round(order.grandTotal)} টাকা</b>`,
 	];
+
+	const giftLines = order.isGift
+		? [
+				`🎁 <b>গিফট অর্ডার</b>${order.giftWrapSelected ? " (গিফট র‍্যাপিংসহ)" : ""}`,
+				...(order.giftRecipientName
+					? [
+							`প্রাপক: <b>${escapeTelegramHtml(order.giftRecipientName, 80)}</b> (${escapeTelegramHtml(order.giftRecipientPhone ?? "", 20)})`,
+						]
+					: []),
+				...(order.giftRecipientDistrictName
+					? [
+							`প্রাপকের এলাকা: ${escapeTelegramHtml(`${order.giftRecipientThanaName ?? ""}, ${order.giftRecipientDistrictName}`, 80)}`,
+						]
+					: []),
+				...(order.giftMessage
+					? [
+							`গিফট বার্তা: <i>${escapeTelegramHtml(order.giftMessage, 140)}</i>`,
+						]
+					: []),
+			]
+		: [];
+
+	const slotLines = order.preferredDeliveryDate
+		? [
+				`🕐 পছন্দের ডেলিভারি: <b>${escapeTelegramHtml(order.preferredDeliveryDate, 20)}</b>${order.deliverySlotLabel ? ` (${escapeTelegramHtml(order.deliverySlotLabel, 60)})` : ""}`,
+			]
+		: [];
 
 	const cleanClientUrl = clientUrl.replace(/\/+$/, "");
 	const adminOrdersUrl = escapeTelegramHtml(`${cleanClientUrl}/admin/orders`);
@@ -158,6 +198,8 @@ function buildMessageWithItemLimit(
 		"",
 		`অর্ডার নম্বর: <code>#${orderNum}</code>`,
 		...preOrderLines,
+		...giftLines,
+		...slotLines,
 		`গ্রাহক: <b>${customer}</b>`,
 		`ফোন: ${phone}`,
 		`এলাকা: ${area}`,
@@ -174,7 +216,7 @@ function buildMessageWithItemLimit(
 
 export function buildTelegramOrderMessage(
 	order: INotificationOrderInput,
-	options: { clientUrl?: string; isTest?: boolean } = {},
+	options: { clientUrl?: string; isTest?: boolean; shopName?: string } = {},
 ): string {
 	const clientUrl = options.clientUrl || config.primary_client_url;
 	const isTest = Boolean(options.isTest);
@@ -191,6 +233,7 @@ export function buildTelegramOrderMessage(
 			isTest,
 			itemLimit,
 			defaultLimits,
+			options.shopName,
 		);
 		if (candidate.length <= TELEGRAM_MAX_MESSAGE_LENGTH) {
 			return candidate;
@@ -203,11 +246,18 @@ export function buildTelegramOrderMessage(
 	}
 
 	// Fallback if a single item or customer field was extremely long after HTML entity escaping
-	const tight = buildMessageWithItemLimit(order, clientUrl, isTest, 0, {
-		customer: 60,
-		location: 40,
-		product: 60,
-	});
+	const tight = buildMessageWithItemLimit(
+		order,
+		clientUrl,
+		isTest,
+		0,
+		{
+			customer: 60,
+			location: 40,
+			product: 60,
+		},
+		options.shopName,
+	);
 	if (tight.length <= TELEGRAM_MAX_MESSAGE_LENGTH) {
 		return tight;
 	}
@@ -405,6 +455,7 @@ export async function sendTelegramAlert(
 	const htmlText = buildTelegramOrderMessage(order, {
 		clientUrl: runtime.clientUrl,
 		isTest: options.isTest,
+		shopName: options.shopName,
 	});
 
 	const settled = await Promise.allSettled(

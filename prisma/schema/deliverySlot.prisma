@@ -1,0 +1,30 @@
+model DeliverySlot {
+  id          String  @id @default(uuid())
+  nameBn      String
+  nameEn      String
+  startTime   String // HH:MM (24h Asia/Dhaka)
+  endTime     String // HH:MM (24h Asia/Dhaka)
+  maxCapacity Int?
+  sortOrder   Int     @default(0)
+  isActive    Boolean @default(true)
+
+  orders Order[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+  @@map("delivery_slots")
+}
+
+model DeliveryBlackoutDate {
+  id       String  @id @default(uuid())
+  date     String  @unique // YYYY-MM-DD (Asia/Dhaka)
+  reasonBn String?
+  reasonEn String?
+
+  createdAt DateTime @default(now())
+
+  @@index([date])
+  @@map("delivery_blackout_dates")
+}

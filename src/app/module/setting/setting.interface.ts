@@ -21,4 +21,11 @@ export interface IUpdateSiteSettingPayload {
 	bannerAutoplaySeconds?: number;
 	metaTitle?: string;
 	metaDescription?: string;
+	notifyAllowOutOfStock?: boolean;
+	notifyTemplateBn?: string;
+	notifyTemplateEn?: string;
+	giftWrapEnabled?: boolean;
+	giftWrapFee?: number;
+	giftWrapLabelBn?: string;
+	giftWrapLabelEn?: string;
 }

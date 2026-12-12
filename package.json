@@ -12,6 +12,8 @@
         "db:normalize-phones": "tsx src/scripts/normalize-order-phones.ts",
         "db:migrate": "prisma migrate dev",
         "db:deploy": "prisma migrate deploy",
+        "super-admin:create": "tsx src/scripts/create-super-admin.ts",
+        "site:mode": "tsx src/scripts/site-mode.ts",
         "type:check": "tsc --noEmit",
         "format:check": "npx @biomejs/biome format ./src",
         "format:fix": "npx @biomejs/biome format --write ./src",

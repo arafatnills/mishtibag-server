@@ -40,17 +40,33 @@ export function buildSteadfastOrderPayload(
 		errors.push("Order number (invoice) is missing");
 	}
 
-	const recipientName = sanitizeSteadfastText(order.customerName, 100);
+	const effectiveName =
+		order.isGift && order.giftRecipientName?.trim()
+			? order.giftRecipientName
+			: order.customerName;
+	const recipientName = sanitizeSteadfastText(effectiveName, 100);
 	if (!recipientName) {
 		errors.push("Recipient name is missing");
 	}
 
-	const normalizedPhone = normalizeSteadfastPhone(order.phone);
+	const effectivePhone =
+		order.isGift && order.giftRecipientPhone?.trim()
+			? order.giftRecipientPhone
+			: order.phone;
+	const normalizedPhone = normalizeSteadfastPhone(effectivePhone);
 	if (!normalizedPhone || !BD_PHONE_REGEX.test(normalizedPhone)) {
 		errors.push("Recipient phone is not a valid 11-digit BD mobile number");
 	}
 
-	const composedAddress = [order.address, order.thanaName, order.districtName]
+	const composedAddress = (
+		order.isGift && order.giftRecipientAddress?.trim()
+			? [
+					order.giftRecipientAddress,
+					order.giftRecipientThanaName ?? order.thanaName,
+					order.giftRecipientDistrictName ?? order.districtName,
+				]
+			: [order.address, order.thanaName, order.districtName]
+	)
 		.map((part) => String(part ?? "").trim())
 		.filter(Boolean)
 		.join(", ");
@@ -71,6 +87,16 @@ export function buildSteadfastOrderPayload(
 			: Math.max(0, Math.round(rawTotal));
 
 	const noteParts: string[] = [];
+	if (order.isGift) {
+		noteParts.push(
+			order.giftWrapSelected ? "🎁 গিফট অর্ডার (গিফট র‍্যাপসহ)" : "🎁 গিফট অর্ডার",
+		);
+	}
+	if (order.preferredDeliveryDate) {
+		noteParts.push(
+			`পছন্দের ডেলিভারি: ${order.preferredDeliveryDate}${order.deliverySlotLabel ? ` (${order.deliverySlotLabel})` : ""}`,
+		);
+	}
 	if (order.isPreOrder) {
 		const win = formatDeliveryWindowBn(
 			order.expectedDeliveryFrom,

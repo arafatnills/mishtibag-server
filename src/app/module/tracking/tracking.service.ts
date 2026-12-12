@@ -3,6 +3,7 @@ import { TrackingStatus } from "../../../generated/prisma/enums";
 import config from "../../config";
 import { prisma } from "../../lib/prisma";
 import { parseQuery } from "../../utils/queryValidation";
+import { BrandServices } from "../brand/brand.service";
 import { sendMetaEvent, splitName } from "./meta.service";
 import type {
 	IMetaCustomDataInput,
@@ -63,8 +64,11 @@ const trackServerEvent = async (
 	const { event, orderId, consentGiven } = params;
 
 	try {
-		const enabled = await getSiteMetaSetting();
-		if (!enabled) {
+		const [enabled, brandConfig] = await Promise.all([
+			getSiteMetaSetting(),
+			BrandServices.getPublishedSiteConfig(),
+		]);
+		if (!enabled || !brandConfig.features.metaTracking) {
 			await recordTrackingLog({
 				eventName: event.eventName,
 				eventId: event.eventId,

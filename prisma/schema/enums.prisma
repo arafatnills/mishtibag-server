@@ -1,6 +1,7 @@
 enum Role {
   ADMIN
   CUSTOMER
+  SUPER_ADMIN
 }
 
 enum UserStatus {
@@ -83,4 +84,43 @@ enum OrderSource {
   WHATSAPP
   PHONE
   OTHER
+}
+
+enum NotifyChannel {
+  WHATSAPP
+  CALL
+  SMS
+}
+
+enum NotifyRequestStatus {
+  PENDING
+  NOTIFIED
+  CANCELLED
+}
+
+enum FlashDiscountType {
+  PERCENT
+  FIXED_AMOUNT
+  FIXED_PRICE
+}
+
+enum QaStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LoyaltyTxType {
+  EARN
+  REDEEM
+  REFERRAL_BONUS
+  REVERSAL
+  ADMIN_ADJUST
+  EXPIRE
+}
+
+enum ReferralStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
 }

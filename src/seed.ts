@@ -1,8 +1,8 @@
 import fs from "fs";
 import path from "path";
-import { DiscountType, UnitType } from "./generated/prisma/enums";
 import { prisma } from "./app/lib/prisma";
 import { seedAdmin, seedSiteSetting } from "./app/utils/seed";
+import { DiscountType, UnitType } from "./generated/prisma/enums";
 
 interface LocationDataFile {
 	districts: {

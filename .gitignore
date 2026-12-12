@@ -14,3 +14,11 @@ pnpm-workspace.yaml
 .vscode
 .vercel
 .env*
+backups/
+*.dump
+*.dump.age
+*.dump.gpg
+*.sql
+.env.backup
+*age-key*
+*.agekey
