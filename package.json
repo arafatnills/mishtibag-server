@@ -9,6 +9,8 @@
         "start": "node dist/server.js",
         "postinstall": "prisma generate",
         "seed": "tsx src/seed.ts",
+        "seed:locations": "tsx src/scripts/seed-locations.ts",
+        "seed:real-catalog": "tsx src/scripts/reseed-real-catalog.ts",
         "db:normalize-phones": "tsx src/scripts/normalize-order-phones.ts",
         "db:migrate": "prisma migrate dev",
         "db:deploy": "prisma migrate deploy",
